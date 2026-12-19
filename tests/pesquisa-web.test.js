@@ -236,7 +236,7 @@ test('prompt de sistema explica a pesquisa na web com fontes e separa fato de re
   assert.match(prompt, /Todo fato tirado de uma página pesquisada deve citar a fonte com link Markdown/);
   assert.match(prompt, /resposta do modelo sem fonte/);
   assert.match(prompt, /Nunca invente links, títulos, trechos ou resultados de pesquisa/);
-  assert.match(prompt, /ainda não tem consulta ao GitHub/);
+  assert.match(prompt, /Para repositórios, código e licenças no GitHub, use pesquisar_github/);
   assert.ok(!prompt.includes('você não tem busca na web'));
 });
 

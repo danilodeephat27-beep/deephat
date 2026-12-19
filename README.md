@@ -2,7 +2,7 @@
 
 Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e defensiva) e DevOps**. Conversa em português do Brasil, lembra do que é importante entre conversas e executa comandos e ferramentas no PC do Danilo por meio de um agente leve. Usa só serviços gratuitos.
 
-> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97) e peça 3 (pesquisa na web com fontes, 108/108). O servidor, o agente em Linux, o OpenViking real e a pesquisa na web foram rodados aqui. O instalador do Windows, as chaves reais e o deploy ficam para o Danilo.
+> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108) e peça 4 (pesquisa no GitHub, 120/120). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web e a pesquisa no GitHub foram rodados aqui. O instalador do Windows, as chaves reais e o deploy ficam para o Danilo.
 
 ## O que está nesta base
 
@@ -28,18 +28,18 @@ Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e 
 - **Compactação de contexto**, recuperação de resposta vazia/cortada e de tarefa interrompida.
 - **Tudo o que a missão 11 acrescentou**: cadeia ampliada, consumo de tokens, compactação em etapas, espera curta, recuperação, diagnóstico e verdade nas ações.
 - **Memória persistente** (fatos, preferências, decisões e resumos automáticos), tela **Memória** para ver, adicionar e apagar.
-- **Memória de longo prazo opcional** com OpenViking, por HTTP (seção 9).
+- **Memória de longo prazo opcional** com OpenViking, por HTTP (seção 10).
 - **Pesquisa na web com fontes** (`pesquisar_web`): busca grátis em DuckDuckGo, Bing e Mojeek, lê as páginas e responde citando os links (seção 8).
+- **Pesquisa no GitHub** (`pesquisar_github`): busca repositórios, lê README e licença de um projeto e acha trechos de código, grátis e com a licença destacada (seção 9).
 - **Auto-melhoria** (`melhorar_codigo`) com card de confirmação, backup, testes numa cópia e publicação só se os testes passarem; e **backup no Codeberg** opcional.
 
 ## O que NÃO entra nesta base (fica para as próximas)
 
-- Pesquisa no GitHub (ferramenta `consultar_github`)
 - OCR
 - Ler Word e Excel
 - Modos "projeto" e "executar"
 
-O prompt do assistente avisa que a consulta ao GitHub ainda não está ligada. A publicação da auto-melhoria no GitHub continua existindo, mas só roda se `GITHUB_TOKEN` e o repositório forem configurados pelo Danilo.
+A publicação da auto-melhoria no GitHub continua existindo, mas só roda se `GITHUB_TOKEN` e o repositório forem configurados pelo Danilo. O mesmo token, se existir, também é usado (de forma opcional) pela pesquisa de código no GitHub.
 
 ## Como funciona
 
@@ -95,7 +95,7 @@ Para testar a interface **sem nenhuma chave de modelo**, use `LLM_PROVIDER=mock`
 npm test
 ```
 
-Os testes usam um provedor de modelo falso (HTTP compatível com OpenAI), um agente simulado, um OpenViking simulado e um buscador/páginas web falsos; não precisam de chave nem de internet. Incluem o fluxo com o OpenViking desligado e ligado (guardar conversa, commit, busca de memória no prompt e OpenViking fora do ar) e a pesquisa na web com fontes (buscador que falha e o próximo funciona, leitura de página, erro claro quando todos falham e links no fim da resposta).
+Os testes usam um provedor de modelo falso (HTTP compatível com OpenAI), um agente simulado, um OpenViking simulado, um buscador/páginas web falsos e um GitHub falso; não precisam de chave nem de internet. Incluem o fluxo com o OpenViking desligado e ligado (guardar conversa, commit, busca de memória no prompt e OpenViking fora do ar), a pesquisa na web com fontes (buscador que falha e o próximo funciona, leitura de página, erro claro quando todos falham e links no fim da resposta) e a pesquisa no GitHub (repositórios, detalhes com README e licença, código sem chave dentro do repositório, código com token, limite grátis estourado e links no fim da resposta).
 
 Teste ponta a ponta com um OpenViking real já rodando (opcional):
 
@@ -164,6 +164,7 @@ Anexos pelo clipe: **PDF, imagem, vídeo e texto**. PDF e texto têm o texto ext
 | `instalar_pacote` | PC, `winget`, `pip`, `npm` ou `choco` | **Sempre** |
 | `backup_codeberg` | Servidor | Não |
 | `pesquisar_web` | Servidor (internet) | Não |
+| `pesquisar_github` | Servidor (API do GitHub) | Não |
 | `melhorar_codigo` | Servidor (o próprio código) | **Sempre** |
 
 Quando uma ação precisa de confirmação, o servidor **não envia nada ao PC**: cria uma ação pendente e mostra um card no chat com uma frase simples, os detalhes e os botões **Confirmar** e **Recusar**. Se o agente estiver offline, nenhum card é criado e o chat avisa na hora.
@@ -242,9 +243,51 @@ Não é obrigatório configurar nada: a pesquisa funciona sem chave. Se quiser a
 
 ### Memória
 
-Cada pesquisa bem-sucedida aparece no resumo da tarefa (**Pesquisa na web: 1 de 1 consulta, N fontes, N páginas lidas**). O resultado da pesquisa fica no histórico da conversa, com os links. O DeepHat **não grava toda busca na memória automaticamente**, para não encher a tela Memória de assuntos passageiros: o modelo continua podendo usar `salvar_memoria` para fatos duradouros, e o OpenViking (seção 9), quando ligado, guarda a conversa. Para lembrar só o que importa, o caminho é esse.
+Cada pesquisa bem-sucedida aparece no resumo da tarefa (**Pesquisa na web: 1 de 1 consulta, N fontes, N páginas lidas**). O resultado da pesquisa fica no histórico da conversa, com os links. O DeepHat **não grava toda busca na memória automaticamente**, para não encher a tela Memória de assuntos passageiros: o modelo continua podendo usar `salvar_memoria` para fatos duradouros, e o OpenViking (seção 10), quando ligado, guarda a conversa. Para lembrar só o que importa, o caminho é esse.
 
-## 9. Memória de longo prazo com OpenViking (opcional)
+## 9. Pesquisa no GitHub (grátis)
+
+O DeepHat tem a ferramenta `pesquisar_github`, com três modos. Ela usa a API pública do GitHub (`api.github.com`), sem dependência nova e sem pedir cartão. O agente do PC não precisa estar ligado.
+
+| Modo | O que devolve | Precisa de chave? |
+| --- | --- | --- |
+| `repositorios` | Até 5 repositórios com nome, descrição, estrelas, linguagem, licença, último push (aproximado do último commit) e link. Dá para filtrar por linguagem. | Não |
+| `detalhes` | README curto (até 1.500 caracteres), licença, linguagem principal, issues abertas, branch padrão, último push e link. | Não |
+| `codigo` | Até 6 trechos que casam com os termos, com repositório, caminho do arquivo, número da linha, link direto para a linha e a licença do repositório. | Não, se informar o repositório; sim (`GITHUB_TOKEN`) para buscar em qualquer repositório |
+
+### Como funciona a busca de código sem chave
+
+A busca de código do GitHub exige login. Por isso, sem `GITHUB_TOKEN`, o DeepHat usa um caminho grátis: quando o Danilo informa o repositório (`dono/nome`), ele lê a lista de arquivos do repositório, escolhe até 6 arquivos de texto (ignora `node_modules`, `vendor`, `package-lock.json`, imagens etc.) e procura as linhas que têm todos os termos. Cada achado vem com link do tipo `https://github.com/dono/repo/blob/main/arquivo#L12`. Se o Danilo pedir código em qualquer repositório sem informar um, a ferramenta explica que falta `GITHUB_TOKEN` ou um repositório e não inventa resultado.
+
+Com `GITHUB_TOKEN` definido no servidor, a busca de código usa a busca oficial do GitHub e devolve o repositório, o caminho, o link e um trecho. O token é o mesmo já usado pela auto-melhoria e pelo backup; é **opcional** e continua sem valor por padrão.
+
+### Licença em destaque
+
+Cada repositório aparece com a licença e uma explicação curta em português: permissiva (MIT, Apache, BSD: pode usar mantendo o aviso), domínio público (Unlicense, CC0), copyleft fraco (MPL, LGPL, EPL), copyleft (GPL: se distribuir versão modificada, abre o código), copyleft de rede (AGPL: idem, mesmo oferecendo só pela rede) ou **sem licença declarada** (por padrão, todos os direitos reservados; peça autorização ao autor). O prompt manda o modelo sempre dizer a licença quando o Danilo for usar ou copiar código, e o bloco **Fontes consultadas** no fim da resposta mostra o link e a licença.
+
+### Limites grátis e cuidado com requisições
+
+- Sem `GITHUB_TOKEN`: a busca de repositórios é limitada a 10 pedidos por minuto e as outras consultas a 60 por hora. Com token, o limite é maior.
+- O DeepHat economiza pedidos: guarda respostas por 5 minutos, usa no máximo 10 pedidos por pesquisa (a busca de código lê até 6 arquivos) e não chama de novo o GitHub enquanto o limite estiver zerado. Se o limite estourar, o erro diz o horário (de Brasília) para tentar de novo e que nada foi inventado; o chat continua funcionando.
+- Erros comuns têm mensagem clara: repositório não encontrado, token recusado, GitHub fora do ar e tempo esgotado.
+
+### Variáveis (opcionais)
+
+| Variável | Padrão | Para que serve |
+| --- | --- | --- |
+| `GITHUB_TOKEN` | (vazio) | Opcional. Habilita a busca de código em qualquer repositório (e aumenta o limite). Também é usado pela auto-melhoria. Nunca coloque o valor no código nem no chat: só nas variáveis do Render. |
+| `GITHUB_API_URL` | `https://api.github.com` | Endereço da API (para GitHub Enterprise ou testes). |
+| `GITHUB_SEARCH_TIMEOUT_MS` | `10000` | Tempo máximo de cada pedido ao GitHub. |
+| `GITHUB_SEARCH_MAX_FILES` | `6` | Quantos arquivos a busca de código sem chave lê por pesquisa (1 a 20). |
+
+### Limitações reais
+
+- O "último commit" mostrado é o `pushed_at` do GitHub (último push), uma aproximação; para ver a data exata de um commit, peça o link do arquivo ou abra o repositório.
+- A busca de código sem chave lê só os primeiros arquivos (até 6) escolhidos por nome e extensão; em repositórios enormes pode não achar um trecho raro. Com `GITHUB_TOKEN`, usa a busca oficial.
+- Repositórios privados só aparecem com um `GITHUB_TOKEN` que tenha acesso a eles (e a busca de código use esse token).
+- O README é um trecho curto do início, sem imagens nem badges.
+
+## 10. Memória de longo prazo com OpenViking (opcional)
 
 O DeepHat pode somar à memória atual uma memória de longo prazo com o **OpenViking** (projeto separado: <https://github.com/volcengine/OpenViking>, site <https://openviking.ai>). A memória atual do DeepHat e a tela **Memória** continuam funcionando como estão.
 
@@ -302,7 +345,7 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 - O servidor do DeepHat precisa alcançar o `OPENVIKING_URL` (na mesma VPS: `http://127.0.0.1:1933`; em redes diferentes: use HTTPS).
 - O teste ponta a ponta com OpenViking real cobre sessão, mensagens, commit, busca por embedding (com `openviking[local-embed]`) e injeção da memória no prompt. A extração automática de memórias pelo VLM não foi testada com um modelo real aqui (veja [RELATORIO.md](RELATORIO.md)).
 
-## 10. Segurança
+## 11. Segurança
 
 - Use **HTTPS** sempre que o servidor estiver exposto.
 - `APP_PASSWORD` e `AGENT_TOKEN` fortes e diferentes. Não faça commit do `.env`.
@@ -311,7 +354,7 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 - Chaves de modelo ficam só nas variáveis do servidor e nunca vão para o navegador.
 - Nesta peça nenhuma chave de API real foi usada.
 
-## 11. Estrutura do projeto
+## 12. Estrutura do projeto
 
 ```
 .
@@ -333,6 +376,7 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 │   ├── auto-melhoria.js  melhoria do próprio código com backup e testes
 │   ├── codeberg.js       backup opcional no Codeberg
 │   ├── pesquisa-web.js   pesquisa grátis na web, leitura das páginas e fontes
+│   ├── github-busca.js   pesquisa no GitHub (repositórios, código e detalhes)
 │   ├── github.js         publicação da auto-melhoria no GitHub
 │   └── openviking.js     ponte HTTP opcional com o OpenViking (AGPLv3, separado)
 ├── scripts/
@@ -347,7 +391,7 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 └── RELATORIO.md
 ```
 
-## 12. Problemas comuns
+## 13. Problemas comuns
 
 | Sintoma | O que fazer |
 | --- | --- |
@@ -358,14 +402,17 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 | SmartScreen bloqueia o `DeepHatAgent.exe` | **Mais informações → Executar assim mesmo** (sem assinatura paga). |
 | Pesquisa na web falhou | Espere um pouco e peça de novo; o erro mostra qual buscador falhou. Se todos falharem, confira se o servidor tem saída para a internet e se `WEB_SEARCH_URL` não está apontando para um endereço errado. |
 | Página apareceu como "não lida" | O site bloqueou a leitura ou usa só JavaScript/PDF. O modelo cita o link com o resumo do buscador e avisa que não leu a página. |
+| "O limite grátis do GitHub foi atingido" | Espere o horário indicado no erro (de Brasília) e peça de novo. Se usar muito, coloque um `GITHUB_TOKEN` (pode ser um token só de leitura pública) no Render para aumentar o limite. |
+| Busca de código no GitHub pediu chave | Informe o repositório (`dono/nome`) no pedido, ou configure `GITHUB_TOKEN` no servidor. Repositórios e detalhes funcionam sem chave. |
 
-## 13. O que depende do Danilo
+## 14. O que depende do Danilo
 
 1. **Criar as contas e chaves grátis** (Inferway, e opcionalmente Groq, OpenRouter, Malibu, NVIDIA, Cloudflare, OrcaRouter).
 2. **Criar o Turso** (banco gratuito) para a memória não se perder no Render free.
 3. **Definir `APP_PASSWORD` e `AGENT_TOKEN`** fortes.
 4. **Fazer o deploy** (Render + Turso ou VPS) e abrir o chat uma vez.
 5. **Instalar o agente no Windows** com `instalar.bat`, URL e `AGENT_TOKEN`, e confirmar **Agente online**.
-6. **Testar de verdade** com um modelo real: conversa, listar arquivos, ação com confirmação, tela Memória e uma pergunta que use a pesquisa na web (confira se os links das fontes aparecem na resposta).
+6. **Testar de verdade** com um modelo real: conversa, listar arquivos, ação com confirmação, tela Memória, uma pergunta que use a pesquisa na web e outra que use a pesquisa no GitHub (confira se os links das fontes e a licença aparecem na resposta).
+7. **Opcional:** criar um `GITHUB_TOKEN` só de leitura pública no GitHub e colocar no Render para liberar a busca de código em qualquer repositório e aumentar o limite grátis. Sem ele, a pesquisa no GitHub já funciona para repositórios, detalhes e código dentro de um repositório informado.
 
 Detalhes do que foi feito e testado estão em [RELATORIO.md](RELATORIO.md).

@@ -176,6 +176,23 @@ export const DEFINICOES_FERRAMENTAS = [
   {
     type: 'function',
     function: {
+      name: 'pesquisar_github',
+      description:
+        'Pesquisa no GitHub e devolve links com fontes. Modos: "repositorios" busca repositórios por palavras (nome, descrição, estrelas, linguagem, licença, último push e link); "detalhes" mostra README curto, licença, linguagem principal, issues abertas e link de um repositório (dono/nome); "codigo" procura trechos de código e devolve o repositório, o caminho, a linha e o link do arquivo. Sem GITHUB_TOKEN, a busca de código precisa do campo repositorio (procura dentro dos arquivos dele); repositórios e detalhes funcionam sem chave. Sempre destaque a licença do projeto e cite os links. Não precisa de confirmação.',
+      parameters: obj(
+        {
+          modo: { type: 'string', enum: ['repositorios', 'codigo', 'detalhes'], description: 'O que fazer: buscar repositórios, buscar código ou ver detalhes de um repositório.' },
+          consulta: { type: 'string', description: 'Palavras para buscar (obrigatório em repositorios e codigo). Ex.: "ufw firewall", "function parse_config".' },
+          repositorio: { type: 'string', description: 'Repositório no formato dono/nome (ex.: torvalds/linux). Obrigatório em detalhes; em codigo, use quando não houver GITHUB_TOKEN.' },
+          linguagem: { type: 'string', description: 'Opcional: filtrar por linguagem (ex.: python, go, javascript).' },
+        },
+        ['modo'],
+      ),
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'backup_codeberg',
       description:
         'Faz agora o backup do código atual do DeepHat no Codeberg (cópia extra além do GitHub). Use quando o Danilo pedir "faça backup no Codeberg" ou "fazer backup agora". Não precisa de confirmação; não mexe no GitHub nem no código local.',
@@ -299,6 +316,32 @@ export function validarArgumentos(nome, args) {
     case 'pesquisar_web': {
       const consulta = textoObrigatorio(a.consulta, 'consulta', 400);
       return { consulta, ler_paginas: a.ler_paginas !== false };
+    }
+    case 'pesquisar_github': {
+      const modo = String(a.modo || '').toLowerCase();
+      if (!['repositorios', 'codigo', 'detalhes'].includes(modo)) {
+        throw new Error('Modo inválido para pesquisar_github. Use repositorios, codigo ou detalhes.');
+      }
+      const saida = { modo };
+      if (modo === 'repositorios' || modo === 'codigo') {
+        saida.consulta = textoObrigatorio(a.consulta, 'consulta', 200);
+      }
+      if (typeof a.repositorio === 'string' && a.repositorio.trim()) {
+        const repo = a.repositorio.trim().replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+        if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+          throw new Error('Repositório inválido. Use o formato dono/nome (ex.: torvalds/linux).');
+        }
+        saida.repositorio = repo;
+      }
+      if (modo === 'detalhes' && !saida.repositorio) {
+        throw new Error('Informe o repositório (dono/nome) para ver os detalhes.');
+      }
+      if (typeof a.linguagem === 'string' && a.linguagem.trim()) {
+        const linguagem = a.linguagem.trim();
+        if (!/^[A-Za-z0-9+#.\- ]{1,30}$/.test(linguagem)) throw new Error('Linguagem inválida. Use só o nome, ex.: python, go, javascript.');
+        saida.linguagem = linguagem;
+      }
+      return saida;
     }
     case 'backup_codeberg':
       return {};
@@ -453,6 +496,7 @@ export function rotuloFerramenta(nome) {
       melhorar_codigo: 'Melhorar o próprio código',
       backup_codeberg: 'Backup no Codeberg',
       pesquisar_web: 'Pesquisar na web',
+      pesquisar_github: 'Pesquisar no GitHub',
       instalar_pacote: 'Instalar pacote no PC',
       salvar_memoria: 'Salvar memória',
     }[nome] || nome

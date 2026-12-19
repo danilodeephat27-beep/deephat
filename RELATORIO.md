@@ -1,5 +1,44 @@
 # Relatório — DeepHat
 
+## Peça 4 — Pesquisa no GitHub
+
+### O que foi feito
+
+- **Ferramenta `pesquisar_github`** em `src/github-busca.js` (sem dependências novas, só o `fetch` nativo), com três modos:
+  - `repositorios`: busca no GitHub e devolve até 5 repositórios com nome, descrição, estrelas, linguagem, licença, último push (aproximado do último commit) e link; aceita filtro opcional de linguagem.
+  - `detalhes`: lê um repositório (`dono/nome`) e mostra README curto (até 1.500 caracteres), licença, linguagem principal, issues abertas, branch padrão, último push e link.
+  - `codigo`: devolve até 6 trechos com repositório, caminho, número da linha, link direto (`#L12`) e a licença do repositório. Com `GITHUB_TOKEN`, usa a busca oficial de código do GitHub. Sem chave, procura dentro dos arquivos do repositório informado: lê a árvore, ignora `node_modules`/`vendor`/locks/binários, escolhe até 6 arquivos e procura as linhas que têm todos os termos. Sem chave e sem repositório, explica que precisa de um dos dois e não inventa resultado.
+- **Licença em destaque:** `resumirLicenca` traduz a licença para linguagem simples (permissiva, domínio público, copyleft fraco, GPL, AGPL ou sem licença/todos os direitos reservados). Aparece em cada item, no rodapé de instruções e no bloco **Fontes consultadas** no fim da resposta (que agora junta web e GitHub e mostra "(licença: ...)").
+- **Limites grátis respeitados:** cache de 5 minutos por resposta, teto de 10 pedidos por pesquisa, leitura de no máximo 6 arquivos e bloqueio local quando o GitHub informa `x-ratelimit-remaining: 0`. Quando o limite estoura (403/429), o erro diz o horário de Brasília para tentar de novo e que nada foi inventado. Erros de 404, 401 (token recusado), 403 comum, 5xx, tempo esgotado e falha de rede têm mensagem clara; o token nunca aparece na saída, no log ou no erro.
+- **Integração no agente:** ferramenta registrada em `src/tools.js` (validação de modo, repositório, consulta e linguagem; não pede confirmação), executada em `src/chat.js` sem precisar do agente do PC, rótulo no resumo da tarefa (`Buscar repositórios no GitHub`, `Ver detalhes no GitHub`, `Buscar código no GitHub`) e linha de verificação com fontes encontradas.
+- **Prompt:** nova seção **Pesquisa no GitHub** (modos, citar links, destacar licença, explicar falta de chave, avisar quando o limite estourar, não inventar) e a frase antiga que dizia que a consulta ao GitHub não estava ligada foi removida.
+- **Configuração opcional:** `GITHUB_TOKEN` (o mesmo da auto-melhoria; vazio por padrão), `GITHUB_API_URL`, `GITHUB_SEARCH_TIMEOUT_MS` (10 s) e `GITHUB_SEARCH_MAX_FILES` (6).
+- **Documentação:** README com a nova seção 9 (modos, busca de código sem chave, licenças, limites, variáveis, limitações), seções seguintes renumeradas, tabela de ferramentas, estrutura e problemas comuns; `.env.example` com o bloco da pesquisa no GitHub.
+
+### O que foi testado aqui
+
+- `npm test`: **120 testes, 120 passaram, 0 falharam** (108 antigos + 12 novos em `tests/github-busca.test.js`, com dados falsos e sem internet). Os novos cobrem: resumo de licenças e normalização de `dono/nome`; busca de repositórios (campos, links, sem `Authorization`); detalhes com README e token (e README ausente); limite grátis com horário e bloqueio local sem novo pedido; erros 404/401/403/503/rede sem vazar token; busca de código sem chave e sem repositório; busca de código dentro do repositório (linha, link `#L`, licença, arquivos ignorados); nada encontrado e teto de pedidos; busca de código com token; prompt; fluxo completo no chat com licença e bloco **Fontes consultadas**; fluxo com limite estourado sem fonte inventada.
+- **Teste real na API do GitHub (não é parte do `npm test`):** busca de repositórios (`ufw debian firewall`, linguagem shell) devolveu 5 repositórios com licença e link; detalhes de `octocat/Hello-World` devolveram README, issues e "sem licença declarada"; busca de código sem chave dentro de `octocat/Hello-World` achou o trecho no `README` com link `#L1` e licença. Tudo sem token.
+- **Ajustes em testes antigos:** o teste de ferramentas passou de 10 para 11 ferramentas; o teste de unidades agora espera `pesquisar_github` ligada (e o nome antigo `consultar_github` ainda inexistente); o teste do prompt de pesquisa na web trocou a frase antiga "ainda não tem consulta ao GitHub" pela orientação nova ("use pesquisar_github"). Nenhuma asserção de comportamento foi enfraquecida.
+- Nada das peças 1, 2 e 3 foi quebrado (OpenViking, pesquisa web e agente continuam passando). Nenhuma chave real foi usada.
+
+### O que NÃO foi testado aqui
+
+- Busca de código com `GITHUB_TOKEN` real: só com GitHub falso (não há token nesta peça).
+- Conversa com modelo real usando a ferramenta e o deploy no Render.
+- Repositórios privados e GitHub Enterprise.
+- Limite real estourado ao vivo: o tratamento foi testado com respostas falsas 403/429 com os cabeçalhos do GitHub.
+
+### O que o Danilo precisa fazer
+
+1. Nada é obrigatório para começar: repositórios, detalhes e código dentro de um repositório funcionam sem chave. Basta subir o código novo e testar.
+2. Pedir no chat algo como "pesquise no GitHub o repositório e
+   mostre a licença" ou "procure no repositório dono/nome o trecho X". Conferir os links e a licença.
+3. Opcional: criar um token só de leitura pública no GitHub e colocar como `GITHUB_TOKEN` no Render. Isso libera a busca de código em qualquer repositório e aumenta o limite grátis. O mesmo token serve para a auto-melhoria.
+4. Se não usar a busca de código com token, não configure nada além do que já existe.
+
+Ficam para as próximas peças: OCR, leitura de Word e Excel, e os modos "projeto" e "executar".
+
 ## Peça 3 — Pesquisa na web com fontes
 
 ### O que foi feito

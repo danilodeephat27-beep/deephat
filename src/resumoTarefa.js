@@ -38,6 +38,10 @@ function alvoPasso(passo) {
       return `Melhorar o próprio DeepHat: ${curto(passo.resumo || a.resumo, 100)}`;
     case 'pesquisar_web':
       return `Pesquisar na web: ${curto(a.consulta, 100)}`;
+    case 'pesquisar_github':
+      if (a.modo === 'detalhes') return `Ver detalhes no GitHub: ${curto(a.repositorio, 80)}`;
+      if (a.modo === 'codigo') return `Buscar código no GitHub: ${curto(a.consulta, 80)}${a.repositorio ? ` (em ${curto(a.repositorio, 60)})` : ''}`;
+      return `Buscar repositórios no GitHub: ${curto(a.consulta, 80)}`;
     default:
       return rotuloFerramenta(passo.ferramenta) || curto(passo.ferramenta, 60);
   }
@@ -117,6 +121,14 @@ function resumoCompleto(itens) {
     }
     verificacoes.push(
       `Pesquisa na web: ${pesquisas.filter((p) => p.ok).length} de ${pesquisas.length} consulta(s) deram certo, ${fontes.size} fonte(s) encontrada(s), ${lidas} página(s) lida(s).`,
+    );
+  }
+  const pesquisasGithub = todos.filter((p) => p.ferramenta === 'pesquisar_github');
+  if (pesquisasGithub.length) {
+    const fontesGh = new Set();
+    for (const p of pesquisasGithub) for (const f of Array.isArray(p.fontes) ? p.fontes : []) if (f?.url) fontesGh.add(f.url);
+    verificacoes.push(
+      `Pesquisa no GitHub: ${pesquisasGithub.filter((p) => p.ok).length} de ${pesquisasGithub.length} consulta(s) deram certo, ${fontesGh.size} fonte(s) encontrada(s).`,
     );
   }
   const verificacoesTexto = verificacoes.join(' ');

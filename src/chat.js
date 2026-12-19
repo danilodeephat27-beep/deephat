@@ -17,6 +17,7 @@ import { executarAutoMelhoria } from './auto-melhoria.js';
 import { buscarMemoriasOpenViking, openVikingConfigurado, sincronizarConversaOpenViking } from './openviking.js';
 import { executarBackupCodeberg } from './codeberg.js';
 import { pesquisarWeb } from './pesquisa-web.js';
+import { pesquisarGithub } from './github-busca.js';
 import { compactarMensagens, limitarHistorico, podarResultadosAntigos, truncarEmPalavra } from './contexto.js';
 import { blocoParaModeloAnexo } from './anexos.js';
 import { montarResumoDaTarefa } from './resumoTarefa.js';
@@ -120,7 +121,7 @@ function extrairArgs(toolCall) {
 function blocoFontesConsultadas(passos) {
   const fontes = [];
   for (const p of passos) {
-    if (p.ferramenta !== 'pesquisar_web' || !p.ok) continue;
+    if (!['pesquisar_web', 'pesquisar_github'].includes(p.ferramenta) || !p.ok) continue;
     for (const f of Array.isArray(p.fontes) ? p.fontes : []) {
       if (!f?.url || fontes.some((x) => x.url === f.url)) continue;
       fontes.push(f);
@@ -129,7 +130,8 @@ function blocoFontesConsultadas(passos) {
   if (!fontes.length) return '';
   const linhas = fontes.map((f, i) => {
     const titulo = String(f.titulo || f.url).replace(/[\[\]]/g, '').slice(0, 140);
-    return `${i + 1}. [${titulo}](${f.url})${f.lida ? '' : ' (página não lida)'}`;
+    const extra = f.licenca ? ` (licença: ${f.licenca})` : f.lida ? '' : ' (página não lida)';
+    return `${i + 1}. [${titulo}](${f.url})${extra}`;
   });
   return `\n\n**Fontes consultadas:**\n${linhas.join('\n')}\n\nO que não está ligado a um link acima ou no texto é resposta do modelo sem fonte.`;
 }
@@ -275,6 +277,10 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     if (nome === 'pesquisar_web') {
       const pesquisa = await pesquisarWeb(args.consulta, { config, logger, lerPaginas: args.ler_paginas !== false });
       return { saida: pesquisa.saida, origem: 'web', fontes: pesquisa.fontes };
+    }
+    if (nome === 'pesquisar_github') {
+      const pesquisa = await pesquisarGithub(args, { config, logger });
+      return { saida: pesquisa.saida, origem: 'github', fontes: pesquisa.fontes };
     }
     if (FERRAMENTAS_AGENTE.has(nome)) {
       if (!hub.estaOnline()) {

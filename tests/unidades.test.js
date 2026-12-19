@@ -73,8 +73,10 @@ test('avaliarRisco e validação de argumentos das ferramentas', () => {
   assert.equal(avaliarRisco('executar_comando', { comando: 'Get-ChildItem' }).exigir, false);
   const nomesDasFerramentas = DEFINICOES_FERRAMENTAS.map((t) => t.function.name);
   assert.ok(nomesDasFerramentas.includes('pesquisar_web'), 'pesquisa na web está ligada');
-  assert.ok(!nomesDasFerramentas.includes('consultar_github'), 'consulta ao GitHub fica para uma próxima peça');
+  assert.ok(nomesDasFerramentas.includes('pesquisar_github'), 'pesquisa no GitHub está ligada');
+  assert.ok(!nomesDasFerramentas.includes('consultar_github'), 'o nome antigo consultar_github não existe mais');
   assert.equal(avaliarRisco('pesquisar_web', { consulta: 'node' }).exigir, false, 'pesquisa na web não pede confirmação');
+  assert.equal(avaliarRisco('pesquisar_github', { modo: 'repositorios', consulta: 'node' }).exigir, false, 'pesquisa no GitHub não pede confirmação');
   assert.equal(avaliarRisco('salvar_memoria', { tipo: 'fato', conteudo: 'x' }).exigir, false);
 
   const apagar = avaliarRisco('apagar_arquivo', { caminho: 'segredo.txt' });
@@ -127,6 +129,14 @@ test('avaliarRisco e validação de argumentos das ferramentas', () => {
   assert.deepEqual(validarArgumentos('pesquisar_web', { consulta: '  node  ' }), { consulta: 'node', ler_paginas: true });
   assert.deepEqual(validarArgumentos('pesquisar_web', { consulta: 'node', ler_paginas: false }), { consulta: 'node', ler_paginas: false });
   assert.throws(() => validarArgumentos('pesquisar_web', { consulta: '' }), /obrigatório/);
+  assert.deepEqual(validarArgumentos('pesquisar_github', { modo: 'repositorios', consulta: '  ufw ', linguagem: 'go' }), { modo: 'repositorios', consulta: 'ufw', linguagem: 'go' });
+  assert.deepEqual(validarArgumentos('pesquisar_github', { modo: 'detalhes', repositorio: 'https://github.com/torvalds/linux.git' }), { modo: 'detalhes', repositorio: 'torvalds/linux' });
+  assert.deepEqual(validarArgumentos('pesquisar_github', { modo: 'codigo', consulta: 'ufw', repositorio: 'dono/repo' }), { modo: 'codigo', consulta: 'ufw', repositorio: 'dono/repo' });
+  assert.throws(() => validarArgumentos('pesquisar_github', { modo: 'tudo', consulta: 'x' }), /Modo inválido/);
+  assert.throws(() => validarArgumentos('pesquisar_github', { modo: 'detalhes' }), /Informe o repositório/);
+  assert.throws(() => validarArgumentos('pesquisar_github', { modo: 'detalhes', repositorio: 'sem-barra' }), /Repositório inválido/);
+  assert.throws(() => validarArgumentos('pesquisar_github', { modo: 'codigo', repositorio: 'dono/repo' }), /obrigatório/);
+  assert.throws(() => validarArgumentos('pesquisar_github', { modo: 'repositorios', consulta: 'x', linguagem: 'go; rm -rf /' }), /Linguagem inválida/);
   assert.throws(() => validarArgumentos('consultar_github', { repo: 'nodejs/node' }), /Ferramenta desconhecida/);
   assert.throws(() => validarArgumentos('ferramenta_inexistente', {}), /Ferramenta desconhecida/);
 });

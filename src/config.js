@@ -298,6 +298,14 @@ export function carregarConfig(env = process.env) {
       maxCharsPagina: inteiroEnv(env.WEB_READ_MAX_CHARS, 1800, { min: 200, max: 20000 }),
       mecanismoUrl: String(env.WEB_SEARCH_URL || '').trim(),
     },
+    // Pesquisa no GitHub (repositórios, código e detalhes). Usa GITHUB_TOKEN
+    // (o mesmo da auto-melhoria) se existir; sem ele, repositórios e detalhes
+    // funcionam sem chave e a busca de código procura dentro do repositório
+    // informado.
+    githubBusca: {
+      timeoutMs: inteiroEnv(env.GITHUB_SEARCH_TIMEOUT_MS, 10000, { min: 1000, max: 60000 }),
+      maxArquivosCodigo: inteiroEnv(env.GITHUB_SEARCH_MAX_FILES, 6, { min: 1, max: 20 }),
+    },
     // Backup extra do código no Codeberg (API Gitea/Forgejo, sem git no servidor).
     codeberg: {
       token: String(env.CODEBERG_TOKEN || '').trim(),

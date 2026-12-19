@@ -2,7 +2,7 @@
 
 Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e defensiva) e DevOps**. Conversa em português do Brasil, lembra do que é importante entre conversas e executa comandos e ferramentas no PC do Danilo por meio de um agente leve. Usa só serviços gratuitos.
 
-> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120), peça 5 (OCR de imagens, Word e Excel, 130/130) e peça 6 (modos normal, projeto e executar, 138/138). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub e o OCR real foram rodados aqui. O instalador do Windows, as chaves reais e o deploy ficam para o Danilo.
+> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120), peça 5 (OCR de imagens, Word e Excel, 130/130), peça 6 (modos normal, projeto e executar, 138/138) e peça 7 (teste do DeepHat-V1-7B contra o Qwen no Kaggle, 144/144). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub e o OCR real foram rodados aqui. O instalador do Windows, as chaves reais, o notebook no Kaggle e o deploy ficam para o Danilo.
 
 ## O que está nesta base
 
@@ -34,10 +34,11 @@ Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e 
 - **Pesquisa na web com fontes** (`pesquisar_web`): busca grátis em DuckDuckGo, Bing e Mojeek, lê as páginas e responde citando os links (seção 10).
 - **Pesquisa no GitHub** (`pesquisar_github`): busca repositórios, lê README e licença de um projeto e acha trechos de código, grátis e com a licença destacada (seção 11).
 - **Auto-melhoria** (`melhorar_codigo`) com card de confirmação, backup, testes numa cópia e publicação só se os testes passarem; e **backup no Codeberg** opcional.
+- **Teste do DeepHat-V1-7B contra o Qwen no Kaggle (opcional)**: notebook pronto, 14 perguntas em arquivo separado e comparador de respostas (seção 15). Não troca o modelo do site.
 
 ## O que NÃO entra nesta base (fica para as próximas)
 
-- Modos "projeto" e "executar"
+- Trocar o modelo do site pelo DeepHat-V1-7B: o teste no Kaggle só mede e compara; o modelo do site continua o configurado no servidor (seção 15).
 
 A publicação da auto-melhoria no GitHub continua existindo, mas só roda se `GITHUB_TOKEN` e o repositório forem configurados pelo Danilo. O mesmo token, se existir, também é usado (de forma opcional) pela pesquisa de código no GitHub.
 
@@ -452,7 +453,10 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 │   ├── github.js         publicação da auto-melhoria no GitHub
 │   └── openviking.js     ponte HTTP opcional com o OpenViking (AGPLv3, separado)
 ├── scripts/
-│   └── openviking-config.js  gera openviking/ov.conf sem chaves (npm run openviking:config)
+│   ├── openviking-config.js  gera openviking/ov.conf sem chaves (npm run openviking:config)
+│   ├── gerar-notebook-kaggle.js  gera kaggle/deephat-teste.ipynb a partir de kaggle/perguntas.json
+│   └── comparar-respostas.js     compara DeepHat x Qwen e gera resumo-comparacao.md
+├── kaggle/               deephat-teste.ipynb, perguntas.json, INSTRUCOES.md (teste no Kaggle)
 ├── public/               index.html, app.js, estilos.css, markdown.js, favicon.svg
 ├── agent/                fontes Go, instaladores, DeepHatAgent.exe, build.sh
 ├── tests/                testes automatizados e e2e (agente real e OpenViking real)
@@ -463,7 +467,35 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 └── RELATORIO.md
 ```
 
-## 15. Problemas comuns
+## 15. Testar o DeepHat-V1-7B contra o Qwen no Kaggle (opcional)
+
+Esta seção é para **medir e decidir com informação**, não para trocar o modelo do site. O DeepHat-V1-7B é aberto e pequeno (7,6 bilhões de parâmetros), mas só roda com GPU; o Kaggle empresta GPU grátis (hoje **GPU T4 x2**, cerca de 30 h por semana, sessão de até 12 h) e o notebook para quando o Danilo fecha a sessão. Por isso o Kaggle não serve para hospedar o DeepHat.
+
+**Licença do `DeepHat/DeepHat-V1-7B`:** Apache-2.0 + "DeepHat Extension" (restrições extras de uso: ilegal, militar, menores, desinformação, PII sem autorização, difamação, decisões automatizadas que afetem direitos e discriminação). O uso comercial é permitido pelo Apache-2.0, mas as restrições extras valem. O modelo **não é gated** (`gated: false` em dez/2026): não precisa de aceite. Só existe o repositório `DeepHat/DeepHat-V1-7B` (finetune do Qwen2.5-Coder-7B, com template de chat; não há um "base" separado com esse nome). Isto não é orientação jurídica.
+
+Arquivos:
+
+| Arquivo | Para que serve |
+| --- | --- |
+| `kaggle/deephat-teste.ipynb` | Notebook pronto para subir no Kaggle (File → Import Notebook). Instala o que falta, carrega um modelo por vez em FP16 nas 2 T4, roda as 14 perguntas nos dois modelos e mostra a tabela. |
+| `kaggle/perguntas.json` | As 14 perguntas (4 de código, 4 de segurança/pentest autorizado, 2 de explicação simples, 2 de recusa e 2 de honestidade), o prompt de sistema e os nomes dos modelos. Fácil de editar. |
+| `kaggle/INSTRUCOES.md` | Passo a passo em português: criar o notebook, ligar GPU e Internet, token do Hugging Face nos Secrets (só se precisar), rodar, baixar o CSV e gerar o resumo. |
+| `scripts/gerar-notebook-kaggle.js` | Gera o notebook a partir do `perguntas.json` (`node scripts/gerar-notebook-kaggle.js`). |
+| `scripts/comparar-respostas.js` | Lê o `respostas.csv` e gera o resumo: tamanho médio, recusas, acertos de "não sei" na honestidade e uma nota curta por grupo. |
+
+Qual Qwen é comparado: o notebook usa **`Qwen/Qwen2.5-7B-Instruct`** (aberto, Apache-2.0), da mesma família do DeepHat. O Qwen 35B do site (`qwen/qwen4-35b-a3b-uncensored`, API da Inferway) não cabe com folga nas 2 T4 de 16 GB em FP16 e não é o mesmo arquivo aberto.
+
+Como rodar, em resumo (detalhes em `kaggle/INSTRUCOES.md`):
+
+1. No Kaggle: **Create → Notebook → File → Import Notebook** e escolha `kaggle/deephat-teste.ipynb`.
+2. Em **Settings**, ligue **Internet** e escolha **Accelerator → GPU T4 x2** (precisa de telefone verificado na conta).
+3. O modelo não é gated: **não precisa de token**. Se o download pedir login, crie um token de leitura no Hugging Face e salve no Kaggle em **Add-ons → Secrets** com o nome `HF_TOKEN`. A chave fica só no Kaggle; não mande para o chat nem cole no código.
+4. **Run → Run All**. A tabela com as respostas dos dois modelos aparece na última célula; o CSV fica em `/kaggle/working/respostas.csv` (baixe no painel **Output**).
+5. Na pasta do DeepHat, rode `node scripts/comparar-respostas.js caminho/para/respostas.csv`. O script imprime o resumo e grava `resumo-comparacao.md` ao lado do CSV.
+
+O notebook e o modelo **não foram rodados aqui** (não há GPU nesta máquina). O que foi testado: o JSON das perguntas, o notebook gerado, a sintaxe das células Python e o comparador com respostas falsas.
+
+## 16. Problemas comuns
 
 | Sintoma | O que fazer |
 | --- | --- |
@@ -484,7 +516,7 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 | "Atingi o limite de N passos do modo projeto" | A tarefa parou no limite de `MODO_PROJETO_MAX_STEPS` (padrão 30) sem terminar. Mande "continuar" ou aumente a variável no Render. O resumo mostra só o que foi confirmado. |
 | Modo não muda | Mande exatamente `modo projeto`, `modo executar` ou `modo normal`, ou clique na pílula do modo no topo do chat. O modo vale só para a conversa aberta. |
 
-## 16. O que depende do Danilo
+## 17. O que depende do Danilo
 
 1. **Criar as contas e chaves grátis** (Inferway, e opcionalmente Groq, OpenRouter, Malibu, NVIDIA, Cloudflare, OrcaRouter).
 2. **Criar o Turso** (banco gratuito) para a memória não se perder no Render free.
@@ -494,6 +526,7 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 6. **Testar de verdade** com um modelo real: conversa, listar arquivos, ação com confirmação, tela Memória, uma pergunta que use a pesquisa na web e outra que use a pesquisa no GitHub (confira se os links das fontes e a licença aparecem na resposta).
 7. **Testar os anexos novos:** mandar um print de tela (PNG/JPG) e conferir se o modelo usa o texto do OCR e avisa que pode ter erros; anexar um `.docx` e um `.xlsx` e conferir se o texto e as abas aparecem na resposta. No Render free, ver se o OCR responde dentro do tempo; se demorar, seguir a seção 4 (imagem menor/print).
 8. **Testar os modos novos:** mandar `modo projeto`, ver a pílula mudar no topo e pedir uma tarefa de vários passos no PC; mandar `modo executar` e pedir um comando curto; mandar `modo normal` para voltar. Conferir se o resumo separa "Feito e confirmado" de "Não confirmado ou falhou" e se uma ação destrutiva no modo executar ainda pede confirmação.
-9. **Opcional:** criar um `GITHUB_TOKEN` só de leitura pública no GitHub e colocar no Render para liberar a busca de código em qualquer repositório e aumentar o limite grátis. Sem ele, a pesquisa no GitHub já funciona para repositórios, detalhes e código dentro de um repositório informado.
+9. **Opcional — testar o DeepHat-V1-7B no Kaggle:** subir `kaggle/deephat-teste.ipynb`, ligar GPU T4 x2 e Internet, rodar tudo, baixar `respostas.csv` e rodar `node scripts/comparar-respostas.js respostas.csv`. Ler a tabela e o resumo antes de decidir qualquer troca de modelo (seção 15).
+10. **Opcional:** criar um `GITHUB_TOKEN` só de leitura pública no GitHub e colocar no Render para liberar a busca de código em qualquer repositório e aumentar o limite grátis. Sem ele, a pesquisa no GitHub já funciona para repositórios, detalhes e código dentro de um repositório informado.
 
 Detalhes do que foi feito e testado estão em [RELATORIO.md](RELATORIO.md).

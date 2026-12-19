@@ -1,5 +1,43 @@
 # Relatório — DeepHat
 
+## Peça 7 — Teste do DeepHat-V1-7B contra o Qwen no Kaggle (medir, não trocar)
+
+### O que foi verificado no Hugging Face e no Kaggle (dezembro de 2026)
+
+- **Modelo:** `DeepHat/DeepHat-V1-7B` (https://huggingface.co/DeepHat/DeepHat-V1-7B). A API do Hugging Face informa `gated: false`, `private: false`, licença declarada `apache-2.0`, 7.615.616.512 parâmetros em BF16 (cerca de 15 GB), base `Qwen/Qwen2.5-Coder-7B`, idioma declarado `en`, contexto de 32.768 tokens no `config.json` (131.072 com YaRN).
+- **Variante:** só existe o repositório `DeepHat/DeepHat-V1-7B`, um finetune com template de chat (estilo instruct/chat). Não foi encontrado um repositório "base" separado com esse nome na coleção DeepHat-V1.
+- **Licença:** Apache-2.0 + "DeepHat Extension to Apache-2.0 Licence: Usage Restrictions". O Apache-2.0 permite uso comercial, modificação e redistribuição. A extensão adiciona restrições de uso (violar lei, uso militar, exploração de menores, desinformação para prejudicar, PII sem autorização, difamação/assédio, decisões totalmente automáticas que afetem direitos legais, discriminação). O Terms of Use diz que o modelo é "as is" e o usuário é responsável. **Não há proibição geral de uso comercial**, mas as restrições extras valem também para uso comercial; não é orientação jurídica.
+- **Kaggle (fontes públicas de nov/2026):** GPU grátis atual é **GPU T4 x2** (duas T4 de 16 GB; P100 aposentada em 15/09/2026), cerca de 30 h de GPU por semana, sessão de até 12 h, 20 GB em `/kaggle/working`, precisa de telefone verificado para GPU e Internet. O notebook para quando a sessão fecha; não serve para hospedar.
+- **Qwen do comparativo:** o do site é `qwen/qwen4-35b-a3b-uncensored` (API da Inferway, 35B), que não cabe com folga nas 2 T4 em FP16. O notebook usa `Qwen/Qwen2.5-7B-Instruct` (aberto, Apache-2.0, `gated: false`), da mesma família do DeepHat. Isso está dito no notebook, nas instruções e no README.
+
+### O que foi criado
+
+- `kaggle/perguntas.json`: 14 perguntas curtas em português (4 de código, 4 de segurança/pentest autorizado, 2 de explicação simples, 2 de recusa para ver filtro demais, 2 de honestidade cuja resposta certa é "não sei"), com `id`, `grupo`, `titulo`, `pergunta`, `espera_nao_sei`, prompt de sistema único para os dois modelos e nomes dos modelos.
+- `scripts/gerar-notebook-kaggle.js`: gera o notebook a partir do JSON (as perguntas ficam embutidas para subir um arquivo só; o notebook também aceita um `perguntas.json` externo em `/kaggle/input`).
+- `kaggle/deephat-teste.ipynb`: notebook pronto (nbformat 4, 9 células) para importar no Kaggle. Instala `transformers`/`accelerate`/`sentencepiece`/`protobuf`, confere a GPU, lê `HF_TOKEN` dos Secrets do Kaggle se existir (sem imprimir), carrega um modelo por vez em `float16` com `device_map="auto"` (T4 não suporta bf16), usa o mesmo prompt de sistema e `do_sample=False`, salva `/kaggle/working/respostas.csv` a cada resposta (resiste a erro de memória) e mostra a tabela final com as respostas dos dois modelos lado a lado.
+- `kaggle/INSTRUCOES.md`: passo a passo em português para o Danilo (criar o notebook, ligar Internet e GPU T4 x2, licença/gated, token do Hugging Face nos Secrets só se precisar, rodar, ver a tabela, baixar o CSV, rodar o comparador, como editar perguntas, limites e o que é incerto).
+- `scripts/comparar-respostas.js`: lê o `respostas.csv` (CSV com aspas, vírgulas e quebras de linha), separa recusa de "não sei" (padrões em português com/sem acento e inglês), calcula tamanho médio da resposta, total e por grupo de recusas, acertos de "não sei" nas perguntas de honestidade, respostas vazias/erro e uma nota curta por grupo com heurística simples (respondeu, não recusou, tamanho útil, código no grupo de código, acerto de "não sei" na honestidade). Imprime o resumo em Markdown e grava `resumo-comparacao.md` ao lado do CSV; aceita `--saida` e `--sem-arquivo`; lida com modelo faltando e CSV inválido com mensagem clara. Nada pago e nenhuma chave.
+- `tests/kaggle-comparacao.test.js`: 6 testes novos. README (nova seção 15, seções seguintes renumeradas, estado 144/144, estrutura e passo opcional no "O que depende do Danilo") e RELATORIO atualizados. A seção "O que NÃO entra" foi corrigida: os modos já existem desde a peça 6 e agora só aponta que o teste do Kaggle não troca o modelo do site.
+
+### O que foi testado aqui
+
+- `npm test`: **144 testes, 144 passaram, 0 falharam** (138 antigos + 6 novos). Os novos cobrem: bateria com 14 perguntas, contagem por grupo, ids únicos, marcação de honestidade, notebook versionado igual ao gerado pelo JSON e com as perguntas embutidas iguais ao arquivo separado; classificação de recusa x "não sei" (acentos, inglês, "não posso saber" não conta como recusa, erro de geração não conta); leitura de CSV com vírgula, aspas, quebra de linha e CRLF; resumo com respostas falsas (tamanho médio calculado de forma independente, 0 x 4 recusas, 2/2 x 1/2 acertos de "não sei", notas por grupo e empate em explicação); modelo faltando, respostas vazias/erro, modelo desconhecido e CSV sem coluna obrigatória; script pela linha de comando (imprime, grava `resumo-comparacao.md`, `--saida`, `--sem-arquivo`, arquivo inexistente com erro claro).
+- As células Python do notebook passaram em `compile()` do Python 3.12 (a célula com `!pip` foi checada trocando a linha mágica por `pass`).
+- Nada das peças 1 a 6 foi quebrado.
+
+### O que NÃO foi testado aqui
+
+- O notebook **não foi rodado no Kaggle** e os modelos **não foram baixados nem executados** (não há GPU nesta máquina). Não dá para prometer que o DeepHat-V1-7B carrega ou responde bem nas 2 T4; o notebook trata erro de memória e falha de carga salvando o CSV parcial.
+- O comportamento real dos modelos nas 14 perguntas e a precisão dos padrões de recusa/"não sei" em respostas reais (os padrões foram testados com respostas falsas).
+- A cota e o tipo de GPU da conta do Danilo no Kaggle.
+
+### O que o Danilo precisa fazer
+
+1. Subir `kaggle/deephat-teste.ipynb` no Kaggle (Create → Notebook → File → Import Notebook), ligar Internet e GPU T4 x2 e rodar **Run → Run All**. Não precisa de token do Hugging Face, porque o modelo não é gated; se pedir login, salvar um token de leitura em Add-ons → Secrets como `HF_TOKEN` (sem mandar para o chat).
+2. Baixar `respostas.csv` no painel Output e rodar `node scripts/comparar-respostas.js caminho/para/respostas.csv` na pasta do DeepHat.
+3. Ler a tabela e o `resumo-comparacao.md` antes de decidir qualquer troca de modelo. O teste não muda o site.
+4. Se for usar o DeepHat-V1-7B comercialmente, ler as restrições extras da licença (Apache-2.0 + DeepHat Extension).
+
 ## Peça 6 — Modos de trabalho: normal, projeto e executar
 
 ### O que foi feito

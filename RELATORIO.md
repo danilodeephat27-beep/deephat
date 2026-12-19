@@ -1,5 +1,41 @@
 # Relatório — DeepHat
 
+## Peça 6 — Modos de trabalho: normal, projeto e executar
+
+### O que foi feito
+
+- **Modo por conversa salvo no banco:** a tabela `conversas` ganhou a coluna `modo` (`normal`, `projeto`, `executar`; padrão `normal`), com migração automática (`ALTER TABLE`) para bancos SQLite/Turso já existentes. A conversa nova nasce no modo normal; o modo fica guardado no histórico da conversa e volta igual ao recarregar. `GET /api/conversas`, `GET /api/conversas/<id>` e o site mostram o modo; `POST /api/conversas/<id>/modo` troca o modo (valor inválido devolve 400).
+- **Troca de modo pelo chat:** mandar `modo projeto`, `modo executar` ou `modo normal` (também "mude para modo projeto") troca na hora, sem chamar o modelo, e responde confirmando na conversa. Para outros jeitos de pedir, existe a ferramenta `trocar_modo` (sem confirmação), que atualiza o modo da conversa e orienta o modelo no mesmo turno. Total de ferramentas: 12.
+- **Modo normal:** continua exatamente o comportamento anterior (conversa simples / modo tarefa completa, `CHAT_MAX_STEPS` 60, resumo com "Feito" e "Falhou, foi recusado ou ficou pendente"). O prompt do modo normal não mudou.
+- **Modo projeto:** instruções próprias no prompt (plano curto de 3 a 6 passos, lista do que já foi feito e do que falta, leitura/criação de arquivos pelo agente, não parar no meio sem motivo, regra da missão 12, ações destrutivas continuam pedindo confirmação). A cada rodada de ferramentas o servidor cola no contexto a lista **real** do progresso (`montarProgressoProjeto`, a partir dos passos executados, não do texto do modelo). Limite configurável por `MODO_PROJETO_MAX_STEPS` (padrão 30, faixa 1 a 200); ao chegar no limite, avisa que não terminou e não inventa conclusão. O resumo final sempre mostra **Feito e confirmado** e **Não confirmado ou falhou** (mesmo quando um dos lados está vazio).
+- **Modo executar:** instruções próprias no prompt (pedido rápido e direto, sem plano longo, mínimo de passos, resultado real na resposta, regra da missão 12). Limite por `MODO_EXECUTAR_MAX_STEPS` (padrão 8, faixa 1 a 100); ao chegar no limite, avisa. Ações destrutivas (apagar, formatar, parar serviço, instalar/remover, mexer no sistema) continuam parando no card de confirmação; depois de confirmar, o turno continua no modo executar. Resumo de um passo usa "feito e confirmado" ou "não confirmado ou falhou".
+- **Missão 12 (só declarar sucesso após conferir):** regra explícita nos prompts de projeto e executar (código de saída, arquivo existindo, servidor respondendo); o resumo do servidor usa só os passos que o agente confirmou (`ok === true`) e joga falhas, recusas, pendências e limite em "Não confirmado ou falhou". O aviso antigo de resposta do modelo que diz sucesso com passos falhos continua valendo.
+- **Interface:** pílula **Modo normal / Modo projeto / Modo executar** no topo do chat (`public/index.html`, `public/app.js`); ela é atualizada ao abrir/criar conversa, ao enviar mensagem e no polling de status. Clicar nela alterna entre os três modos pela nova rota da API. Enviar um comando de modo também atualiza a pílula (a resposta da API traz a conversa).
+- **Documentação:** README com a nova seção 5 (modos, tabela, limites, API, missão 12), seções seguintes renumeradas, linha `trocar_modo` em Ferramentas, resumo e problemas comuns atualizados, estado 138/138 e passo novo no "O que depende do Danilo"; `.env.example` com `MODO_PROJETO_MAX_STEPS` e `MODO_EXECUTAR_MAX_STEPS`; `/api/estado` traz `modos` com os dois limites.
+
+### O que foi testado aqui
+
+- `npm test`: **138 testes, 138 passaram, 0 falharam** (130 antigos + 8 novos em `tests/modos.test.js`, com agente simulado e modelo falso). Só o teste antigo de `tools.length` em `tests/agente.test.js` mudou de 11 para 12 por causa da ferramenta `trocar_modo`; nenhuma asserção de comportamento foi enfraquecida.
+- Os 8 testes novos cobrem: config dos limites (padrão, ajuste, mínimo, máximo, entrada inválida), ferramenta `trocar_modo` (definição, validação, sem confirmação); prompt e resumo por modo (normal sem bloco novo, projeto/executar com missão 12, separação dos rótulos, progresso); comando direto `modo projeto`/`modo executar`/`modo normal` sem chamada de modelo, modo salvo no `GET` e na lista, `POST /modo`, valor inválido 400, `/api/estado.modos`; modo projeto com agente falso em 3 passos (escreveu, leu de volta e rodou comando), progresso real no contexto e resumo com "Feito e confirmado" e "Não confirmado ou falhou"; passo que falha no modo projeto aparece no progresso e no resumo sem virar sucesso; limite do modo projeto com `MODO_PROJETO_MAX_STEPS=3` (3 comandos, aviso sem conclusão inventada); modo executar com ação destrutiva (card pendente, nada executado, confirmação, execução, continua no modo executar e resumo "feito e confirmado"); ferramenta `trocar_modo` no meio da conversa (modo guardado, próxima mensagem já com prompt de projeto).
+- `node --check` passou em `src/chat.js`, `src/server.js`, `src/resumoTarefa.js`, `src/prompts.js` e `public/app.js`.
+- Nada das peças 1 a 5 foi quebrado.
+
+### O que NÃO foi testado aqui
+
+- A interface no navegador: a pílula do modo e o clique para alternar não foram vistos/rodados em navegador (só a API, o HTML e a sintaxe do JS).
+- Conversa com modelo real usando os modos (o comportamento do modelo ao seguir o prompt de projeto/executar e a qualidade do texto final); só foi testado com modelo falso e agente simulado.
+- Migração da coluna `modo` em banco Turso/libSQL já existente com dados (o `ALTER TABLE` é o mesmo caminho usado antes para `resumo`; o teste de libSQL existente passou).
+- Deploy no Render.
+
+### O que o Danilo precisa fazer
+
+1. Atualizar o código no Render (o `npm ci` não precisa de dependência nova nesta peça). O banco ganha a coluna `modo` sozinho ao iniciar.
+2. Testar no chat: mandar `modo projeto`, ver a pílula mudar e pedir uma tarefa de vários passos no PC (por exemplo, criar um arquivo, ler de volta e rodar um comando); mandar `modo executar` e pedir um comando curto; mandar `modo normal` para voltar.
+3. Conferir se o resumo separa "Feito e confirmado" de "Não confirmado ou falhou" e se uma ação destrutiva no modo executar ainda pede confirmação no card.
+4. Opcional: ajustar `MODO_PROJETO_MAX_STEPS` (padrão 30) e `MODO_EXECUTAR_MAX_STEPS` (padrão 8) no Render.
+
+Ficam para depois: o pacote próprio do agente no PC, se o Danilo quiser, e melhorias que ele pedir.
+
 ## Peça 5 — OCR de imagens e leitura de Word e Excel
 
 ### O que foi feito

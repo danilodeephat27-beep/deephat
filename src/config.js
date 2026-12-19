@@ -254,6 +254,10 @@ export function carregarConfig(env = process.env) {
     // Modo tarefa completa: passos de ferramenta por turno. Padrão alto para ir
     // até o fim; pode ser ajustado por CHAT_MAX_STEPS.
     maxPassos: inteiroEnv(env.CHAT_MAX_STEPS, 60, { min: 1, max: 500 }),
+    // Modo projeto (vários passos com lista do que fez e do que falta) e modo
+    // executar (pedido curto e direto). Cada um tem seu próprio limite de passos.
+    modoProjetoMaxPassos: inteiroEnv(env.MODO_PROJETO_MAX_STEPS, 30, { min: 1, max: 200 }),
+    modoExecutarMaxPassos: inteiroEnv(env.MODO_EXECUTAR_MAX_STEPS, 8, { min: 1, max: 100 }),
     // O servidor espera um pouco mais que o agente (padrão 120 s no PC) para
     // receber o erro de tempo limite dele antes de cancelar pelo servidor.
     tempoAgenteMs: inteiroEnv(env.AGENT_TIMEOUT_MS, 135_000, { min: 1000, max: 3_600_000 }),

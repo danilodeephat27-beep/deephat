@@ -36,6 +36,8 @@ function alvoPasso(passo) {
       return `Salvar uma memória (${curto(a.tipo || 'fato', 20)})`;
     case 'melhorar_codigo':
       return `Melhorar o próprio DeepHat: ${curto(passo.resumo || a.resumo, 100)}`;
+    case 'trocar_modo':
+      return `Trocar o modo de trabalho para ${curto(a.modo, 20)}`;
     case 'pesquisar_web':
       return `Pesquisar na web: ${curto(a.consulta, 100)}`;
     case 'pesquisar_github':
@@ -62,6 +64,8 @@ function resumoCompleto(itens) {
   const todos = itens.passos;
   const limiteAtingido = Boolean(itens.limiteAtingido);
   const maxPassos = itens.maxPassos || 0;
+  const modo = ['projeto', 'executar'].includes(itens.modo) ? itens.modo : 'normal';
+  const ehModoAcao = modo === 'projeto' || modo === 'executar';
 
   const feitos = todos.filter((p) => p.ok && !p.pendente && !p.recusado && !p.repetido);
   const falhas = todos.filter((p) => !p.ok && !p.pendente && !p.recusado && !p.repetido);
@@ -173,14 +177,24 @@ function resumoCompleto(itens) {
     { max: 4 },
   );
 
+  const rotuloFeito = ehModoAcao ? 'Feito e confirmado' : 'Feito';
+  const rotuloProblemas = ehModoAcao ? 'Não confirmado ou falhou' : 'Falhou, foi recusado ou ficou pendente';
   const linhas = ['**Resumo da tarefa**'];
-  if (feitosTexto) linhas.push(`- **Feito:** ${feitosTexto}`);
+  if (modo === 'projeto') {
+    linhas.push(`- **Feito e confirmado:** ${feitosTexto || 'nada foi confirmado ainda'}`);
+  } else if (feitosTexto) {
+    linhas.push(`- **${rotuloFeito}:** ${feitosTexto}`);
+  }
   if (verificacoesTexto) linhas.push(`- **Testes e verificações:** ${verificacoesTexto}`);
   if (saidasTexto) linhas.push(`- **Saída dos comandos:** ${saidasTexto}`);
   if (arquivosTexto) linhas.push(`- **Arquivos criados ou alterados:** ${arquivosTexto}`);
   if (caminhos) linhas.push(`- **Caminhos no PC:** ${caminhos}`);
   if (repetidos.length) linhas.push(`- **Comandos repetidos evitados:** ${repetidos.length} (não executei o mesmo comando de novo)`);
-  if (problemasTexto) linhas.push(`- **Falhou, foi recusado ou ficou pendente:** ${problemasTexto}`);
+  if (modo === 'projeto') {
+    linhas.push(`- **Não confirmado ou falhou:** ${problemasTexto || 'nada; tudo o que foi executado foi confirmado pelo agente'}`);
+  } else if (problemasTexto) {
+    linhas.push(`- **${rotuloProblemas}:** ${problemasTexto}`);
+  }
   if (proximosTexto) linhas.push(`- **Próximos passos:** ${proximosTexto}`);
   if (linhas.length === 1) return '';
   return linhas.join('\n');
@@ -191,20 +205,55 @@ function resumoCompleto(itens) {
  * Cada passo: { ferramenta, args, ok, erro?, pendente?, recusado?, resumo? }.
  * Devolve '' para turnos sem passos (pergunta simples, sem ferramenta).
  */
-export function montarResumoDaTarefa({ passos = [], limiteAtingido = false, maxPassos = 0, repetidosEvitados = 0 } = {}) {
+export function montarResumoDaTarefa({ passos = [], limiteAtingido = false, maxPassos = 0, repetidosEvitados = 0, modo = 'normal' } = {}) {
   const todos = (Array.isArray(passos) ? passos : []).filter(Boolean);
   if (!todos.length && !limiteAtingido && !repetidosEvitados) return '';
+  const modoLimpo = ['projeto', 'executar'].includes(modo) ? modo : 'normal';
 
-  // Turno simples (um passo só): resumo bem curto, sem quadro.
-  if (todos.length === 1 && !limiteAtingido) {
+  // Turno simples (um passo só): resumo bem curto, sem quadro. No modo
+  // projeto o quadro sempre aparece para separar "Feito e confirmado" de
+  // "Não confirmado ou falhou".
+  if (todos.length === 1 && !limiteAtingido && modoLimpo !== 'projeto') {
     const p = todos[0];
     if (p.pendente) return `**Resumo:** ${alvoPasso(p)} — aguardando sua confirmação no card.`;
     if (p.recusado) return `**Resumo:** ${alvoPasso(p)} — recusado pelo Danilo; nada foi executado.`;
     if (p.ok && p.ferramenta !== 'melhorar_codigo') {
-      if (ehTeste(p)) return `**Resumo:** Teste \`${curto(p.args?.comando, 60)}\`: concluiu sem erro.`;
+      if (ehTeste(p)) {
+        if (modoLimpo !== 'normal') {
+          return `**Resumo:** Teste \`${curto(p.args?.comando, 60)}\`: feito e confirmado, concluiu sem erro.`;
+        }
+        return `**Resumo:** Teste \`${curto(p.args?.comando, 60)}\`: concluiu sem erro.`;
+      }
+      if (modoLimpo !== 'normal') return `**Resumo:** ${alvoPasso(p)} — feito e confirmado.`;
       return `**Resumo:** ${alvoPasso(p)} — concluído.`;
+    }
+    if (modoLimpo !== 'normal' && !p.ok && !p.repetido) {
+      return `**Resumo:** ${alvoPasso(p)} — não confirmado ou falhou${p.erro ? `: ${curto(p.erro, 150)}` : ''}.`;
     }
   }
 
-  return resumoCompleto({ passos: todos, limiteAtingido, maxPassos });
+  return resumoCompleto({ passos: todos, limiteAtingido, maxPassos, modo: modoLimpo });
+}
+
+/**
+ * Lista curta de progresso para colar no contexto durante o modo projeto:
+ * o que já foi feito e confirmado e o que falhou ou falta. Sai dos passos
+ * reais executados pelo servidor, não do texto do modelo.
+ */
+export function montarProgressoProjeto({ passos = [], maxPassos = 0, passosUsados = 0 } = {}) {
+  const todos = (Array.isArray(passos) ? passos : []).filter(Boolean);
+  const feitos = [];
+  const problemas = [];
+  for (const p of todos) {
+    if (p.pendente) problemas.push(`${alvoPasso(p)} — aguardando confirmação no card`);
+    else if (p.recusado) problemas.push(`${alvoPasso(p)} — recusado pelo Danilo; nada foi executado`);
+    else if (p.repetido) problemas.push(`${alvoPasso(p)} — comando repetido; não executei de novo`);
+    else if (p.ok) {
+      if (ehTeste(p)) feitos.push(`Teste \`${curto(p.args?.comando, 60)}\`: feito e confirmado`);
+      else feitos.push(alvoPasso(p));
+    } else problemas.push(`${alvoPasso(p)} — não confirmado${p.erro ? `: ${curto(p.erro, 120)}` : ''}`);
+  }
+  const feitosTexto = listar(feitos, { max: 8 }) || 'nada ainda';
+  const problemasTexto = listar(problemas, { max: 8 }) || 'nada até agora';
+  return `[Progresso do modo projeto — evento interno do sistema; não é mensagem do Danilo]\nPassos usados: ${passosUsados} de ${maxPassos}.\nFeito e confirmado: ${feitosTexto}.\nNão confirmado ou falhou: ${problemasTexto}.\nContinue a tarefa sozinho: se ainda falta algo, execute o próximo passo seguro e confira o resultado real; se terminou, responda ao Danilo separando "Feito e confirmado" de "Não confirmado ou falhou". Nunca declare sucesso sem conferir.`;
 }

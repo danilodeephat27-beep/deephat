@@ -2,7 +2,7 @@
 
 Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e defensiva) e DevOps**. Conversa em português do Brasil, lembra do que é importante entre conversas e executa comandos e ferramentas no PC do Danilo por meio de um agente leve. Usa só serviços gratuitos.
 
-> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120) e peça 5 (OCR de imagens, Word e Excel, 130/130). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub e o OCR real foram rodados aqui. O instalador do Windows, as chaves reais e o deploy ficam para o Danilo.
+> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120), peça 5 (OCR de imagens, Word e Excel, 130/130) e peça 6 (modos normal, projeto e executar, 138/138). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub e o OCR real foram rodados aqui. O instalador do Windows, as chaves reais e o deploy ficam para o Danilo.
 
 ## O que está nesta base
 
@@ -29,9 +29,10 @@ Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e 
 - **Tudo o que a missão 11 acrescentou**: cadeia ampliada, consumo de tokens, compactação em etapas, espera curta, recuperação, diagnóstico e verdade nas ações.
 - **Memória persistente** (fatos, preferências, decisões e resumos automáticos), tela **Memória** para ver, adicionar e apagar.
 - **OCR grátis em imagens** (print de tela, foto de documento) com `tesseract.js`, e leitura de **Word (.docx)**, **Excel (.xlsx)**, **txt**, **csv** e **md** (seção 4).
-- **Memória de longo prazo opcional** com OpenViking, por HTTP (seção 11).
-- **Pesquisa na web com fontes** (`pesquisar_web`): busca grátis em DuckDuckGo, Bing e Mojeek, lê as páginas e responde citando os links (seção 9).
-- **Pesquisa no GitHub** (`pesquisar_github`): busca repositórios, lê README e licença de um projeto e acha trechos de código, grátis e com a licença destacada (seção 10).
+- **Modos de trabalho por conversa**: normal (padrão), projeto (vários passos no PC com lista do feito e do que falta) e executar (pedido curto e direto), com troca por comando ou ferramenta (seção 5).
+- **Memória de longo prazo opcional** com OpenViking, por HTTP (seção 12).
+- **Pesquisa na web com fontes** (`pesquisar_web`): busca grátis em DuckDuckGo, Bing e Mojeek, lê as páginas e responde citando os links (seção 10).
+- **Pesquisa no GitHub** (`pesquisar_github`): busca repositórios, lê README e licença de um projeto e acha trechos de código, grátis e com a licença destacada (seção 11).
 - **Auto-melhoria** (`melhorar_codigo`) com card de confirmação, backup, testes numa cópia e publicação só se os testes passarem; e **backup no Codeberg** opcional.
 
 ## O que NÃO entra nesta base (fica para as próximas)
@@ -203,7 +204,23 @@ O site e a API também conhecem os limites: `GET /api/estado` traz `anexos.maxIm
 - Macros (`.docm`, `.xlsm`) e os formatos antigos `.doc`/`.xls` não são aceitos; salve como `.docx`/`.xlsx`.
 - O texto extraído de Word, Excel, PDF e texto é cortado no limite de `ATTACH_TEXT_MAX_CHARS` (padrão 12 mil caracteres), com aviso no final. Nunca é inventado conteúdo de arquivo que não pôde ser lido.
 
-## 5. Ferramentas e confirmação
+## 5. Modos de trabalho: normal, projeto e executar
+
+Cada conversa tem um modo de trabalho, mostrado na pílula **Modo normal / Modo projeto / Modo executar** no topo do chat. O padrão é o **modo normal** (conversa simples, igual às peças anteriores). O modo fica guardado na conversa, inclusive ao recarregar, e no histórico dela.
+
+Para trocar, mande na conversa `modo projeto`, `modo executar` ou `modo normal` (também aceita "mude para modo projeto"). O servidor troca na hora, sem gastar chamada de modelo, e confirma na conversa. Se o Danilo pedir de outro jeito ("quero trabalhar em projeto"), o modelo usa a ferramenta `trocar_modo` (não pede confirmação). No site, clicar na pílula também alterna entre os três modos.
+
+| Modo | Para que serve | Como se comporta |
+| --- | --- | --- |
+| **normal** (padrão) | Conversa simples e o jeito de sempre | Igual às peças anteriores: modo tarefa completa quando precisa, até `CHAT_MAX_STEPS` passos (padrão 60). No resumo aparecem "Feito" e "Falhou, foi recusado ou ficou pendente". |
+| **projeto** | Trabalho em vários passos no PC | O modelo mantém a lista do que já foi feito e do que falta, lê e cria arquivos pelo agente, confere o resultado real e não para no meio sem motivo. A cada rodada o servidor cola no contexto a lista real de "Feito e confirmado" e "Não confirmado ou falhou". O resumo final sempre separa **Feito e confirmado** de **Não confirmado ou falhou**. Limite: `MODO_PROJETO_MAX_STEPS` passos (padrão 30). Ao chegar no limite, avisa e mostra só o que aconteceu de verdade; não inventa conclusão. |
+| **executar** | Pedido rápido e direto | O modelo não planeja demais: roda o comando ou a tarefa curta no PC e devolve o resultado real. Limite: `MODO_EXECUTAR_MAX_STEPS` passos (padrão 8). Ações destrutivas (apagar, formatar, parar serviço, instalar ou remover programa e mexer no sistema) continuam parando no card de confirmação, igual aos outros modos. |
+
+Regra da missão 12 no projeto e no executar: o DeepHat só declara sucesso depois de conferir o resultado real (código de saída, arquivo existindo, servidor respondendo). O que não foi confirmado aparece como "Não confirmado ou falhou".
+
+Na API: `GET /api/conversas`, `GET /api/conversas/<id>` e `GET /api/estado` (campo `modos`) mostram o modo e os limites; `POST /api/conversas/<id>/modo` com `{ "modo": "normal" | "projeto" | "executar" }` troca o modo. O modo inválido é recusado com erro 400.
+
+## 6. Ferramentas e confirmação
 
 | Ferramenta | Onde executa | Pede confirmação? |
 | --- | --- | --- |
@@ -218,16 +235,17 @@ O site e a API também conhecem os limites: `GET /api/estado` traz `anexos.maxIm
 | `pesquisar_web` | Servidor (internet) | Não |
 | `pesquisar_github` | Servidor (API do GitHub) | Não |
 | `melhorar_codigo` | Servidor (o próprio código) | **Sempre** |
+| `trocar_modo` | Servidor (modo da conversa) | Não |
 
 Quando uma ação precisa de confirmação, o servidor **não envia nada ao PC**: cria uma ação pendente e mostra um card no chat com uma frase simples, os detalhes e os botões **Confirmar** e **Recusar**. Se o agente estiver offline, nenhum card é criado e o chat avisa na hora.
 
 O classificador de risco é uma heurística. As travas reais são o token do agente, a pasta de trabalho restrita, a confirmação e os privilégios normais do usuário.
 
-## 6. Resumo da tarefa
+## 7. Resumo da tarefa
 
-Quando um turno usa ferramentas, o servidor monta um resumo curto a partir dos passos que rodaram, sem depender do modelo. O resumo fica no campo `resumo` da mensagem final e aparece no chat num quadro com: **Feito**, **Testes e verificações**, **Saída dos comandos**, **Arquivos criados ou alterados**, **Caminhos no PC**, **Comandos repetidos evitados**, **Falhou, foi recusado ou ficou pendente** e **Próximos passos**. Ele só mostra o que o agente confirmou, com caminho absoluto do arquivo e saída real do comando.
+Quando um turno usa ferramentas, o servidor monta um resumo curto a partir dos passos que rodaram, sem depender do modelo. O resumo fica no campo `resumo` da mensagem final e aparece no chat num quadro com: **Feito**, **Testes e verificações**, **Saída dos comandos**, **Arquivos criados ou alterados**, **Caminhos no PC**, **Comandos repetidos evitados**, **Falhou, foi recusado ou ficou pendente** e **Próximos passos**. No modo projeto (e nas tarefas de vários passos do modo executar), os rótulos viram **Feito e confirmado** e **Não confirmado ou falhou**; no modo projeto as duas linhas sempre aparecem. Ele só mostra o que o agente confirmou, com caminho absoluto do arquivo e saída real do comando.
 
-## 7. Agente no PC (Windows)
+## 8. Agente no PC (Windows)
 
 O pacote fica em `dist/DeepHatAgent-windows.zip` (gerado por `bash agent/build.sh`). Os mesmos arquivos ficam em `agent/`:
 
@@ -249,7 +267,7 @@ Passo a passo no PC:
 
 O agente é instalado em `%LOCALAPPDATA%\DeepHatAgent` (configuração, token e `agent.log`). Ele só trabalha na pasta escolhida, bloqueia `..`, caminhos absolutos, links simbólicos e não apaga pastas. Roda como usuário comum, sem administrador.
 
-## 8. Colocar na nuvem (opção gratuita)
+## 9. Colocar na nuvem (opção gratuita)
 
 A opção sem cartão é **Render Free + Turso Free**. O disco do Render free é apagado quando o serviço dorme ou é reimplantado; por isso o banco fica no Turso.
 
@@ -262,7 +280,7 @@ A opção sem cartão é **Render Free + Turso Free**. O disco do Render free é
 
 Também há `Dockerfile`, `docker-compose.yml` e `deploy.sh` para uma VPS com Docker + Caddy (HTTPS). Veja o `.env.example` para todas as variáveis.
 
-## 9. Pesquisa na web com fontes (grátis)
+## 10. Pesquisa na web com fontes (grátis)
 
 O DeepHat tem de volta a ferramenta `pesquisar_web`. Ele pesquisa na internet, abre as primeiras páginas e responde citando os links de onde tirou cada informação. Não precisa de chave, de cartão nem de serviço pago, e roda no próprio servidor do DeepHat (não precisa do agente do PC ligado).
 
@@ -295,9 +313,9 @@ Não é obrigatório configurar nada: a pesquisa funciona sem chave. Se quiser a
 
 ### Memória
 
-Cada pesquisa bem-sucedida aparece no resumo da tarefa (**Pesquisa na web: 1 de 1 consulta, N fontes, N páginas lidas**). O resultado da pesquisa fica no histórico da conversa, com os links. O DeepHat **não grava toda busca na memória automaticamente**, para não encher a tela Memória de assuntos passageiros: o modelo continua podendo usar `salvar_memoria` para fatos duradouros, e o OpenViking (seção 11), quando ligado, guarda a conversa. Para lembrar só o que importa, o caminho é esse.
+Cada pesquisa bem-sucedida aparece no resumo da tarefa (**Pesquisa na web: 1 de 1 consulta, N fontes, N páginas lidas**). O resultado da pesquisa fica no histórico da conversa, com os links. O DeepHat **não grava toda busca na memória automaticamente**, para não encher a tela Memória de assuntos passageiros: o modelo continua podendo usar `salvar_memoria` para fatos duradouros, e o OpenViking (seção 12), quando ligado, guarda a conversa. Para lembrar só o que importa, o caminho é esse.
 
-## 10. Pesquisa no GitHub (grátis)
+## 11. Pesquisa no GitHub (grátis)
 
 O DeepHat tem a ferramenta `pesquisar_github`, com três modos. Ela usa a API pública do GitHub (`api.github.com`), sem dependência nova e sem pedir cartão. O agente do PC não precisa estar ligado.
 
@@ -339,7 +357,7 @@ Cada repositório aparece com a licença e uma explicação curta em português:
 - Repositórios privados só aparecem com um `GITHUB_TOKEN` que tenha acesso a eles (e a busca de código use esse token).
 - O README é um trecho curto do início, sem imagens nem badges.
 
-## 11. Memória de longo prazo com OpenViking (opcional)
+## 12. Memória de longo prazo com OpenViking (opcional)
 
 O DeepHat pode somar à memória atual uma memória de longo prazo com o **OpenViking** (projeto separado: <https://github.com/volcengine/OpenViking>, site <https://openviking.ai>). A memória atual do DeepHat e a tela **Memória** continuam funcionando como estão.
 
@@ -397,7 +415,7 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 - O servidor do DeepHat precisa alcançar o `OPENVIKING_URL` (na mesma VPS: `http://127.0.0.1:1933`; em redes diferentes: use HTTPS).
 - O teste ponta a ponta com OpenViking real cobre sessão, mensagens, commit, busca por embedding (com `openviking[local-embed]`) e injeção da memória no prompt. A extração automática de memórias pelo VLM não foi testada com um modelo real aqui (veja [RELATORIO.md](RELATORIO.md)).
 
-## 12. Segurança
+## 13. Segurança
 
 - Use **HTTPS** sempre que o servidor estiver exposto.
 - `APP_PASSWORD` e `AGENT_TOKEN` fortes e diferentes. Não faça commit do `.env`.
@@ -406,7 +424,7 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 - Chaves de modelo ficam só nas variáveis do servidor e nunca vão para o navegador.
 - Nesta peça nenhuma chave de API real foi usada.
 
-## 13. Estrutura do projeto
+## 14. Estrutura do projeto
 
 ```
 .
@@ -445,7 +463,7 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 └── RELATORIO.md
 ```
 
-## 14. Problemas comuns
+## 15. Problemas comuns
 
 | Sintoma | O que fazer |
 | --- | --- |
@@ -463,8 +481,10 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 | "Não encontrei texto legível na imagem" | A imagem pode estar escura, tremida, sem texto ou com letra pequena. Envie uma foto mais nítida em PNG/JPG ou digite o texto. |
 | Word ou Excel recusado | Os formatos antigos `.doc`/`.xls` não são aceitos. Salve como `.docx`/`.xlsx` e anexe de novo. |
 | "Imagem grande demais" | O limite para imagens é `ATTACH_IMAGE_MAX_MB` (padrão 5 MB), menor que o limite geral de arquivo. Diminua a imagem, tire um print menor ou envie em PDF. |
+| "Atingi o limite de N passos do modo projeto" | A tarefa parou no limite de `MODO_PROJETO_MAX_STEPS` (padrão 30) sem terminar. Mande "continuar" ou aumente a variável no Render. O resumo mostra só o que foi confirmado. |
+| Modo não muda | Mande exatamente `modo projeto`, `modo executar` ou `modo normal`, ou clique na pílula do modo no topo do chat. O modo vale só para a conversa aberta. |
 
-## 15. O que depende do Danilo
+## 16. O que depende do Danilo
 
 1. **Criar as contas e chaves grátis** (Inferway, e opcionalmente Groq, OpenRouter, Malibu, NVIDIA, Cloudflare, OrcaRouter).
 2. **Criar o Turso** (banco gratuito) para a memória não se perder no Render free.
@@ -473,6 +493,7 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 5. **Instalar o agente no Windows** com `instalar.bat`, URL e `AGENT_TOKEN`, e confirmar **Agente online**.
 6. **Testar de verdade** com um modelo real: conversa, listar arquivos, ação com confirmação, tela Memória, uma pergunta que use a pesquisa na web e outra que use a pesquisa no GitHub (confira se os links das fontes e a licença aparecem na resposta).
 7. **Testar os anexos novos:** mandar um print de tela (PNG/JPG) e conferir se o modelo usa o texto do OCR e avisa que pode ter erros; anexar um `.docx` e um `.xlsx` e conferir se o texto e as abas aparecem na resposta. No Render free, ver se o OCR responde dentro do tempo; se demorar, seguir a seção 4 (imagem menor/print).
-8. **Opcional:** criar um `GITHUB_TOKEN` só de leitura pública no GitHub e colocar no Render para liberar a busca de código em qualquer repositório e aumentar o limite grátis. Sem ele, a pesquisa no GitHub já funciona para repositórios, detalhes e código dentro de um repositório informado.
+8. **Testar os modos novos:** mandar `modo projeto`, ver a pílula mudar no topo e pedir uma tarefa de vários passos no PC; mandar `modo executar` e pedir um comando curto; mandar `modo normal` para voltar. Conferir se o resumo separa "Feito e confirmado" de "Não confirmado ou falhou" e se uma ação destrutiva no modo executar ainda pede confirmação.
+9. **Opcional:** criar um `GITHUB_TOKEN` só de leitura pública no GitHub e colocar no Render para liberar a busca de código em qualquer repositório e aumentar o limite grátis. Sem ele, a pesquisa no GitHub já funciona para repositórios, detalhes e código dentro de um repositório informado.
 
 Detalhes do que foi feito e testado estão em [RELATORIO.md](RELATORIO.md).

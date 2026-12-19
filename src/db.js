@@ -13,7 +13,8 @@ const SCHEMA = [
     titulo TEXT NOT NULL,
     criada_em INTEGER NOT NULL,
     atualizada_em INTEGER NOT NULL,
-    resumida_ate INTEGER NOT NULL DEFAULT 0
+    resumida_ate INTEGER NOT NULL DEFAULT 0,
+    modo TEXT NOT NULL DEFAULT 'normal'
   )`,
   `CREATE TABLE IF NOT EXISTS mensagens (
     id TEXT PRIMARY KEY,
@@ -157,6 +158,14 @@ export async function abrirBanco(config) {
   } catch {
     /* se o PRAGMA não estiver disponível, o CREATE TABLE acima já cobre bancos novos */
   }
+  try {
+    const colunasConversa = await all('PRAGMA table_info(conversas)');
+    if (!colunasConversa.some((c) => c.name === 'modo')) {
+      await run("ALTER TABLE conversas ADD COLUMN modo TEXT NOT NULL DEFAULT 'normal'");
+    }
+  } catch {
+    /* banco novo já tem a coluna pelo CREATE TABLE */
+  }
 
   return {
     backend,
@@ -189,7 +198,7 @@ export async function abrirBanco(config) {
     // ------------------------------------------------------------ conversas
     async listarConversas() {
       return all(
-        `SELECT c.id, c.titulo, c.criada_em, c.atualizada_em, c.resumida_ate,
+        `SELECT c.id, c.titulo, c.criada_em, c.atualizada_em, c.resumida_ate, c.modo,
           (SELECT COUNT(*) FROM mensagens m WHERE m.conversa_id = c.id) AS total_mensagens,
           (SELECT m.conteudo FROM mensagens m WHERE m.conversa_id = c.id
              ORDER BY m.criada_em DESC, m.rowid DESC LIMIT 1) AS ultima_mensagem
@@ -197,14 +206,15 @@ export async function abrirBanco(config) {
          ORDER BY c.atualizada_em DESC, c.rowid DESC`,
       );
     },
-    async criarConversa(titulo = 'Nova conversa') {
+    async criarConversa(titulo = 'Nova conversa', modo = 'normal') {
       const id = randomUUID();
       const ts = agoraMs();
-      await run('INSERT INTO conversas (id, titulo, criada_em, atualizada_em, resumida_ate) VALUES (?, ?, ?, ?, 0)', [
+      await run('INSERT INTO conversas (id, titulo, criada_em, atualizada_em, resumida_ate, modo) VALUES (?, ?, ?, ?, 0, ?)', [
         id,
         titulo,
         ts,
         ts,
+        modo,
       ]);
       return get('SELECT * FROM conversas WHERE id = ?', [id]);
     },
@@ -216,6 +226,9 @@ export async function abrirBanco(config) {
     },
     async tocarConversa(id, ts = agoraMs()) {
       await run('UPDATE conversas SET atualizada_em = ? WHERE id = ?', [ts, id]);
+    },
+    async definirModoConversa(id, modo, ts = agoraMs()) {
+      await run('UPDATE conversas SET modo = ?, atualizada_em = ? WHERE id = ?', [modo, ts, id]);
     },
     async definirResumidaAte(id, total) {
       await run('UPDATE conversas SET resumida_ate = ? WHERE id = ?', [total, id]);

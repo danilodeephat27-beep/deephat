@@ -39,6 +39,7 @@ const el = {
   tituloConversa: $('titulo-conversa'),
   subtituloModelo: $('subtitulo-modelo'),
   pillModelo: $('pill-modelo'),
+  pillModo: $('pill-modo'),
   pillAgente: $('pill-agente'),
   btnCancelarComando: $('btn-cancelar-comando'),
   faixaAviso: $('faixa-aviso'),
@@ -69,6 +70,7 @@ const el = {
   listaModelos: $('lista-modelos'),
 };
 el.pillModeloTexto = el.pillModelo.querySelector('.pill-texto');
+el.pillModoTexto = el.pillModo.querySelector('.pill-texto');
 el.pillAgenteTexto = el.pillAgente.querySelector('.pill-texto');
 
 const estado = {
@@ -210,6 +212,45 @@ function formatarData(ms) {
 
 function podeConversar() {
   return Boolean(estado.llm && (estado.llm.configurado || estado.llm.modoSimulado));
+}
+
+const MODOS_TRABALHO = ['normal', 'projeto', 'executar'];
+const NOMES_MODO = { normal: 'Modo normal', projeto: 'Modo projeto', executar: 'Modo executar' };
+
+function modoAtual() {
+  const m = estado.atual?.conversa?.modo;
+  return MODOS_TRABALHO.includes(m) ? m : 'normal';
+}
+
+function atualizarPillModo() {
+  const m = modoAtual();
+  el.pillModoTexto.textContent = NOMES_MODO[m];
+  el.pillModo.className = `pill pill-botao modo-${m}`;
+  el.pillModo.title = `Modo de trabalho desta conversa: ${NOMES_MODO[m].replace('Modo ', '')}. Clique para alternar ou mande "modo projeto", "modo executar" ou "modo normal".`;
+}
+
+async function alternarModo() {
+  if (!estado.atual?.conversa?.id) {
+    toast('Abra ou escreva em uma conversa para trocar o modo. Você também pode mandar "modo projeto", "modo executar" ou "modo normal".');
+    return;
+  }
+  if (estado.enviando) {
+    toast('Aguarde o DeepHat terminar a resposta antes de trocar o modo.');
+    return;
+  }
+  const atual = modoAtual();
+  const proximo = MODOS_TRABALHO[(MODOS_TRABALHO.indexOf(atual) + 1) % MODOS_TRABALHO.length];
+  try {
+    const dados = await api(`/api/conversas/${encodeURIComponent(estado.atual.conversa.id)}/modo`, {
+      metodo: 'POST',
+      corpo: { modo: proximo },
+    });
+    estado.atual = dados;
+    atualizarPillModo();
+    toast(`${NOMES_MODO[proximo]} ativo nesta conversa. Vale para as próximas mensagens.`, 'ok');
+  } catch (erro) {
+    if (estado.autenticado) toast(erro.message || 'Não consegui trocar o modo agora.', 'erro');
+  }
 }
 
 function textoModelo() {
@@ -419,6 +460,7 @@ function aplicarStatus() {
   el.statusRodape.textContent = `${l?.modelo || 'Modelo'} · PC ${online ? 'conectado' : 'offline'}${estado.banco ? ` · banco ${estado.banco}` : ''}`;
   el.badgeMemoria.textContent = String(estado.memoriaQuantidade ?? 0);
   if (estado.tela === 'chat') el.subtituloModelo.textContent = textoModelo();
+  atualizarPillModo();
   atualizarComposer();
 }
 
@@ -679,6 +721,7 @@ function mostrarTelaChat() {
   estado.tela = 'chat';
   el.tituloConversa.textContent = estado.atual?.conversa?.titulo || 'DeepHat';
   el.subtituloModelo.textContent = textoModelo();
+  atualizarPillModo();
   renderMensagens();
   atualizarComposer();
 }
@@ -1415,6 +1458,8 @@ el.listaMemorias.addEventListener('click', (evento) => {
 });
 
 el.formMemoria.addEventListener('submit', adicionarMemoria);
+
+el.pillModo.addEventListener('click', alternarModo);
 
 el.pillModelo.addEventListener('click', (evento) => {
   evento.stopPropagation();

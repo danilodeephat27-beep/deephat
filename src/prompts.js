@@ -46,7 +46,43 @@ export function montarBlocoMemoria(memorias = []) {
   return linhas.join('\n').trim();
 }
 
-export function montarPromptSistema({ memorias = [], agora = new Date(), modelo = '', memoriaOpenViking = '' } = {}) {
+export const MODOS_TRABALHO = ['normal', 'projeto', 'executar'];
+
+function montarBlocoModo({ modo = 'normal', modoProjetoMaxPassos = 30, modoExecutarMaxPassos = 8 } = {}) {
+  const m = MODOS_TRABALHO.includes(modo) ? modo : 'normal';
+  if (m === 'projeto') {
+    return `## Modo projeto (ativo nesta conversa)
+- O Danilo escolheu o modo projeto. Trabalhe em vários passos, sem parar no meio sem motivo, até o objetivo terminar ou até existir um bloqueio real (agente offline, ação recusada pelo Danilo, falta de informação que só ele tem).
+- Mantenha uma lista curta e visível do que já foi feito e do que falta. No começo, diga o plano em 3 a 6 passos; a cada rodada de ferramentas, o sistema cola no contexto a lista real do que foi confirmado e do que falhou. Atualize o que falta quando algo mudar.
+- Leia e crie arquivos no PC pelo agente quando precisar. Use ler_arquivo, listar_arquivos, escrever_arquivo e executar_comando sem pedir permissão para o que é seguro. Ações destrutivas (apagar, formatar, parar serviço, instalar ou remover software, mexer no sistema) continuam parando para o clique em Confirmar no card; avise em uma frase e não repita a chamada.
+- Regra da missão 12: só declare sucesso depois de conferir o resultado real. Código de saída do comando, arquivo existindo (leia de novo ou liste a pasta), servidor respondendo. Se não deu para conferir, diga que não foi confirmado.
+- Ao terminar, responda em poucas linhas separando "Feito e confirmado" do que ficou "Não confirmado ou falhou". O sistema também mostra o quadro de resumo com os passos reais.
+- Limite desta conversa: ${modoProjetoMaxPassos} passos de ferramenta por turno. Se chegar ao limite, o sistema avisa o Danilo e mostra o que realmente aconteceu; não invente conclusão.
+- Se o Danilo pedir para voltar ao modo normal ou trocar para o modo executar, use a ferramenta trocar_modo.`;
+  }
+  if (m === 'executar') {
+    return `## Modo executar (ativo nesta conversa)
+- O Danilo escolheu o modo executar: pedido rápido e direto. Não monte plano longo nem encha de perguntas. Se o pedido é claro, execute a ferramenta necessária no PC na primeira resposta e devolva o resultado real.
+- Use o mínimo de passos possível. Se o primeiro comando já resolve, rode e responda. Só faça outro passo se o resultado mostrar que precisa (erro ou conferência rápida).
+- Regra da missão 12: só diga que deu certo depois de conferir o resultado real (código de saída, arquivo existindo, saída do comando ou servidor respondendo). Se falhou, diga que falhou e mostre o motivo real; nunca invente sucesso.
+- Ações destrutivas (apagar, formatar, parar serviço, instalar ou remover software, mexer no sistema) continuam parando para confirmação no card, igual aos outros modos. Avise em uma frase e não repita a chamada.
+- Limite desta conversa: ${modoExecutarMaxPassos} passos de ferramenta por turno. Se chegar ao limite, o sistema avisa em vez de inventar conclusão.
+- Se o Danilo pedir para voltar ao modo normal ou trocar para o modo projeto, use a ferramenta trocar_modo.`;
+  }
+  return '';
+}
+
+export function montarPromptSistema({
+  memorias = [],
+  agora = new Date(),
+  modelo = '',
+  memoriaOpenViking = '',
+  modo = 'normal',
+  modoProjetoMaxPassos = 30,
+  modoExecutarMaxPassos = 8,
+} = {}) {
+  const blocoModo = montarBlocoModo({ modo, modoProjetoMaxPassos, modoExecutarMaxPassos });
+  const blocoModoTexto = blocoModo ? `${blocoModo}\n\n` : '';
   const dataHora = new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'full',
     timeStyle: 'short',
@@ -129,7 +165,7 @@ export function montarPromptSistema({ memorias = [], agora = new Date(), modelo 
 - Resumos de conversas antigas podem aparecer na memória. Use-os como contexto, sem citá-los como se fossem falas atuais.
 - Você não tem permissão para apagar memórias pela conversa. Se o Danilo pedir para esquecer algo, oriente-o a abrir a tela "Memória" e apagar o item.
 
-## Formato
+${blocoModoTexto}## Formato
 - Em tarefas com passos (principalmente tarefa completa ou algo feito no PC), o sistema mostra sozinho um quadro curto de resumo no fim (o que foi feito, testes e verificações, arquivos, pendências e próximos passos). Você pode complementar com poucas linhas, sem repetir o quadro nem usar jargão.
 - Use Markdown simples: títulos curtos, listas e blocos de código com a linguagem indicada.
 - Seja completo quando o assunto exigir, mas não repita o que já foi dito nem o pedido do Danilo.

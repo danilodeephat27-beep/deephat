@@ -7,6 +7,7 @@ import {
   validarArgumentos,
 } from './tools.js';
 import {
+  MODOS_TRABALHO,
   montarNotaFalhaAcao,
   montarNotaInternaAcao,
   montarPromptResumo,
@@ -20,7 +21,7 @@ import { pesquisarWeb } from './pesquisa-web.js';
 import { pesquisarGithub } from './github-busca.js';
 import { compactarMensagens, limitarHistorico, podarResultadosAntigos, truncarEmPalavra } from './contexto.js';
 import { blocoParaModeloAnexo } from './anexos.js';
-import { montarResumoDaTarefa } from './resumoTarefa.js';
+import { montarProgressoProjeto, montarResumoDaTarefa } from './resumoTarefa.js';
 import { estimarTokensMensagens } from './consumo.js';
 import { LLMError } from './llm.js';
 
@@ -29,6 +30,31 @@ const PADRAO_OVERFLOW =
 
 function esperar(ms) {
   return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+}
+
+const RE_COMANDO_MODO = /^(?:(?:mude|mudar|volte|voltar|troque|trocar|ative|ativar|entrar)\s+(?:para|no|em)?\s*)?modo\s+(projeto|executar|normal)\s*[.!]?$/i;
+
+function comandoDeModo(texto) {
+  const m = String(texto || '').trim().match(RE_COMANDO_MODO);
+  return m ? m[1].toLowerCase() : '';
+}
+
+const ORIENTACAO_MODO = {
+  projeto:
+    'Agora siga o modo projeto: trabalhe em vários passos, use as ferramentas do PC, confira o resultado real de cada ação e mantenha a lista do que já foi feito e do que falta. Só declare sucesso após conferir (missão 12). Ações destrutivas continuam pedindo confirmação.',
+  executar:
+    'Agora siga o modo executar: pedido rápido e direto, sem plano longo. Execute a ferramenta necessária e devolva o resultado real. Só declare sucesso após conferir (missão 12). Ações destrutivas continuam pedindo confirmação.',
+  normal: 'Agora siga o modo normal: conversa simples, como antes.',
+};
+
+function mensagemModoAtivado(modo) {
+  if (modo === 'projeto') {
+    return 'Modo **projeto** ativado nesta conversa. Pode mandar a tarefa: eu trabalho em vários passos, leio e crio arquivos no PC pelo agente, confiro o resultado real e mostro no fim o que foi feito e confirmado e o que não foi. Para voltar, mande "modo normal" (ou "modo executar").';
+  }
+  if (modo === 'executar') {
+    return 'Modo **executar** ativado nesta conversa. Mande o pedido rápido: eu rodo o comando ou a tarefa curta no PC e devolvo o resultado real, sem plano longo. Ações destrutivas continuam pedindo confirmação. Para voltar, mande "modo normal" (ou "modo projeto").';
+  }
+  return 'Modo **normal** ativado nesta conversa: conversa simples, como antes.';
 }
 
 function ehErroDeContexto(erro) {
@@ -177,7 +203,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     };
   }
 
-  async function montarMensagensBase(conversaId) {
+  async function montarMensagensBase(conversaId, { modo = 'normal' } = {}) {
     let [mensagens, memorias, anexos] = await Promise.all([
       store.listarMensagens(conversaId),
       store.listarMemorias(),
@@ -210,7 +236,14 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
       memoriaOpenViking = await buscarMemoriasOpenViking(config, ultimaUsuario.conteudo, { logger });
     }
     const infoAtual = llm.infoAtual ? await llm.infoAtual() : llm.info;
-    let sistema = montarPromptSistema({ memorias, modelo: infoAtual.modelo, memoriaOpenViking });
+    let sistema = montarPromptSistema({
+      memorias,
+      modelo: infoAtual.modelo,
+      memoriaOpenViking,
+      modo,
+      modoProjetoMaxPassos: config.modoProjetoMaxPassos,
+      modoExecutarMaxPassos: config.modoExecutarMaxPassos,
+    });
     if (omitidas > 0) {
       sistema += `\n\n## Histórico longo\nAs ${omitidas} mensagens mais antigas desta conversa não foram enviadas para caber no limite do provedor. O resumo da conversa e a memória persistente estão no bloco acima. Se o Danilo citar algo antigo que não está no contexto, diga em uma frase que não tem esse trecho e peça para ele lembrar.`;
     }
@@ -260,6 +293,14 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
   }
 
   async function executarFerramentaSegura(nome, args, { conversaId }) {
+    if (nome === 'trocar_modo') {
+      await store.definirModoConversa(conversaId, args.modo);
+      return {
+        saida: `Modo de trabalho alterado para "${args.modo}" nesta conversa. ${ORIENTACAO_MODO[args.modo]}`,
+        origem: 'modo',
+        modo: args.modo,
+      };
+    }
     if (nome === 'salvar_memoria') {
       const duplicada = await store.buscarMemoriaDuplicada(args.tipo, args.conteudo);
       if (duplicada) {
@@ -312,7 +353,9 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
   }
 
   async function turnoComModelo(conversaId, { notaInterna = null, passosIniciais = [] } = {}) {
-    const base = await montarMensagensBase(conversaId);
+    const conversa = await store.obterConversa(conversaId);
+    let modoAtual = MODOS_TRABALHO.includes(conversa?.modo) ? conversa.modo : 'normal';
+    const base = await montarMensagensBase(conversaId, { modo: modoAtual });
     const mensagens = base.mensagens;
     const historico = {
       quantidade: base.historicoQuantidade,
@@ -322,7 +365,14 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     if (notaInterna) mensagens.push({ role: 'user', content: notaInterna });
 
     const passos = [...passosIniciais];
-    const maxPassos = config.maxPassos;
+    const limiteDoModo = () =>
+      modoAtual === 'projeto'
+        ? config.modoProjetoMaxPassos
+        : modoAtual === 'executar'
+          ? config.modoExecutarMaxPassos
+          : config.maxPassos;
+    const resumoAtual = (extra = {}) =>
+      montarResumoDaTarefa({ passos, maxPassos: limiteDoModo(), repetidosEvitados, modo: modoAtual, ...extra });
     let avisoFallback = null;
     const assinaturas = new Map();
     let repetidosEvitados = 0;
@@ -436,7 +486,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
       return resposta;
     }
 
-    for (let passo = 0; passo < maxPassos; passo++) {
+    for (let passo = 0; passo < limiteDoModo(); passo++) {
       let resposta;
       try {
         resposta = await obterRespostaComRecuperacao();
@@ -454,7 +504,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
           }
         }
         if (!recuperada) {
-          const resumoParcial = montarResumoDaTarefa({ passos, maxPassos, repetidosEvitados });
+          const resumoParcial = resumoAtual();
           const texto = `Não consegui continuar a tarefa agora porque os modelos/provedores não responderam. Nada além do que está no resumo abaixo foi executado de verdade.${resumoParcial ? `\n\n${resumoParcial}` : ''}\n\nDiga "continuar" para eu retomar do passo onde parei.`;
           const mensagem = await salvarResposta(conversaId, texto, resumoParcial);
           await gerarResumoSeNecessario(conversaId);
@@ -464,7 +514,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
       }
 
       if (!resposta.toolCalls || resposta.toolCalls.length === 0) {
-        const resumo = montarResumoDaTarefa({ passos, maxPassos, repetidosEvitados });
+        const resumo = resumoAtual();
         let textoResposta = resposta.content || '';
         const falhas = passos.filter((p) => !p.ok && !p.pendente && !p.recusado && !p.repetido);
         if (falhas.length && pareceSucesso(textoResposta)) {
@@ -568,6 +618,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
 
         try {
           const exec = await executarFerramentaSegura(tc.name, args, { conversaId });
+          if (exec?.modo && MODOS_TRABALHO.includes(exec.modo)) modoAtual = exec.modo;
           const saida = String(exec?.saida ?? '');
           passos.push({
             ferramenta: tc.name,
@@ -597,19 +648,33 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
         const baseTexto = (resposta.content || '').trim() ||
           'Vou precisar da sua confirmação antes de continuar. Confira a ação abaixo e clique em **Confirmar** ou **Recusar**.';
         const conteudo = avisoFallback ? `${linhaAvisoFallback(avisoFallback)}\n\n${baseTexto}` : baseTexto;
-        const resumo = montarResumoDaTarefa({ passos, maxPassos, repetidosEvitados });
+        const resumo = resumoAtual();
         const mensagem = await salvarResposta(conversaId, conteudo, resumo);
         await gerarResumoSeNecessario(conversaId);
         return { mensagem, acaoPendente };
       }
+
+      // No modo projeto o modelo recebe a lista real do que já foi confirmado
+      // e do que falhou, para continuar sem inventar e sem parar no meio.
+      if (modoAtual === 'projeto') {
+        mensagens.push({
+          role: 'user',
+          content: montarProgressoProjeto({ passos, maxPassos: limiteDoModo(), passosUsados: passo + 1 }),
+        });
+      }
     }
 
-    const resumoLimite = montarResumoDaTarefa({ passos, limiteAtingido: true, maxPassos, repetidosEvitados });
-    const mensagem = await salvarResposta(
-      conversaId,
-      `Atingi o limite de ${maxPassos} passos desta tarefa sem chegar ao fim. Nada do que apareceu acima foi inventado; se alguma ação foi executada, ela já aconteceu de verdade. Para ir além, aumente CHAT_MAX_STEPS no servidor ou peça para eu continuar de onde parei.`,
-      resumoLimite,
-    );
+    const limiteFinal = limiteDoModo();
+    const resumoLimite = resumoAtual({ limiteAtingido: true, maxPassos: limiteFinal });
+    let textoLimite;
+    if (modoAtual === 'projeto') {
+      textoLimite = `Atingi o limite de ${limiteFinal} passos do modo projeto sem chegar ao fim. Não vou dizer que a tarefa terminou nem inventar conclusão: o resumo abaixo mostra só o que realmente aconteceu e foi confirmado. Para continuar, mande "continuar" ou aumente MODO_PROJETO_MAX_STEPS no servidor.`;
+    } else if (modoAtual === 'executar') {
+      textoLimite = `Atingi o limite de ${limiteFinal} passos do modo executar sem chegar ao fim. Nada do que apareceu acima foi inventado; se alguma ação foi executada, ela já aconteceu de verdade. Para ir além, aumente MODO_EXECUTAR_MAX_STEPS no servidor, troque para o modo projeto ou peça para eu continuar.`;
+    } else {
+      textoLimite = `Atingi o limite de ${limiteFinal} passos desta tarefa sem chegar ao fim. Nada do que apareceu acima foi inventado; se alguma ação foi executada, ela já aconteceu de verdade. Para ir além, aumente CHAT_MAX_STEPS no servidor ou peça para eu continuar de onde parei.`;
+    }
+    const mensagem = await salvarResposta(conversaId, textoLimite, resumoLimite);
     await gerarResumoSeNecessario(conversaId);
     return { mensagem, acaoPendente: null };
   }
@@ -718,6 +783,19 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
         throw new ErroValidacao('Anexo inválido ou já enviado. Anexe o arquivo de novo.');
       }
     }
+    // Troca de modo pelo comando direto ("modo projeto", "modo executar",
+    // "modo normal"): responde na hora, sem gastar chamada de modelo. Outras
+    // formas de pedir a troca passam pela ferramenta trocar_modo.
+    const modoPedido = idsAnexos.length ? '' : comandoDeModo(conteudo);
+    if (modoPedido) {
+      await store.definirModoConversa(conversaId, modoPedido);
+      const mensagem = await salvarResposta(conversaId, mensagemModoAtivado(modoPedido));
+      await gerarResumoSeNecessario(conversaId);
+      if (openVikingConfigurado(config)) {
+        await sincronizarConversaOpenViking({ config, store, conversaId, logger });
+      }
+      return { mensagemUsuario, mensagem, acaoPendente: null, modo: modoPedido };
+    }
     const resultado = await turnoComModelo(conversaId);
     // Memória de longo prazo opcional: guarda a conversa no OpenViking sem
     // nunca atrapalhar a resposta se ele estiver desligado ou fora do ar.
@@ -820,9 +898,21 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     return { acao: await store.obterAcao(acaoId) };
   }
 
+  async function definirModo(conversaId, modoBruto) {
+    const conversa = await store.obterConversa(conversaId);
+    if (!conversa) throw new ErroNaoEncontrado('Conversa não encontrada.');
+    const modo = String(modoBruto || '').toLowerCase();
+    if (!MODOS_TRABALHO.includes(modo)) {
+      throw new ErroValidacao('Modo inválido. Use normal, projeto ou executar.');
+    }
+    await store.definirModoConversa(conversaId, modo);
+    return await store.obterConversa(conversaId);
+  }
+
   return {
     enviarMensagem,
     decidirAcao,
     gerarResumoSeNecessario,
+    definirModo,
   };
 }

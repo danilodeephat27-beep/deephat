@@ -193,6 +193,24 @@ export const DEFINICOES_FERRAMENTAS = [
   {
     type: 'function',
     function: {
+      name: 'trocar_modo',
+      description:
+        'Troca o modo de trabalho desta conversa: "normal" (conversa simples, padrão), "projeto" (trabalho em vários passos no PC, com lista do que já foi feito e do que falta) ou "executar" (pedido rápido e direto no PC, sem planejar demais). Use quando o Danilo pedir para mudar de modo (ex.: "modo projeto", "modo executar", "modo normal"). Não precisa de confirmação.',
+      parameters: obj(
+        {
+          modo: {
+            type: 'string',
+            enum: ['normal', 'projeto', 'executar'],
+            description: 'Modo de trabalho: normal, projeto ou executar.',
+          },
+        },
+        ['modo'],
+      ),
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'backup_codeberg',
       description:
         'Faz agora o backup do código atual do DeepHat no Codeberg (cópia extra além do GitHub). Use quando o Danilo pedir "faça backup no Codeberg" ou "fazer backup agora". Não precisa de confirmação; não mexe no GitHub nem no código local.',
@@ -342,6 +360,13 @@ export function validarArgumentos(nome, args) {
         saida.linguagem = linguagem;
       }
       return saida;
+    }
+    case 'trocar_modo': {
+      const modo = String(a.modo || '').toLowerCase();
+      if (!['normal', 'projeto', 'executar'].includes(modo)) {
+        throw new Error('Modo inválido. Use normal, projeto ou executar.');
+      }
+      return { modo };
     }
     case 'backup_codeberg':
       return {};
@@ -495,6 +520,7 @@ export function rotuloFerramenta(nome) {
       apagar_arquivo: 'Apagar arquivo no PC',
       melhorar_codigo: 'Melhorar o próprio código',
       backup_codeberg: 'Backup no Codeberg',
+      trocar_modo: 'Trocar modo de trabalho',
       pesquisar_web: 'Pesquisar na web',
       pesquisar_github: 'Pesquisar no GitHub',
       instalar_pacote: 'Instalar pacote no PC',

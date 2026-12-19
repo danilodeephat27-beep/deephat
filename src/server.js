@@ -131,12 +131,15 @@ function mapearAnexo(a) {
   };
 }
 
+const MODOS_CONVERSA = ['normal', 'projeto', 'executar'];
+
 function mapearConversa(c) {
   return {
     id: c.id,
     titulo: c.titulo,
     criadaEm: c.criada_em,
     atualizadaEm: c.atualizada_em,
+    modo: MODOS_CONVERSA.includes(c.modo) ? c.modo : 'normal',
   };
 }
 
@@ -247,6 +250,10 @@ export async function criarServidor(config, { logger = console } = {}) {
         owner: config.codeberg.owner,
         repo: config.codeberg.repo,
         url: `${config.codeberg.baseUrl}/${config.codeberg.owner}/${config.codeberg.repo}`,
+      },
+      modos: {
+        projetoMaxPassos: config.modoProjetoMaxPassos,
+        executarMaxPassos: config.modoExecutarMaxPassos,
       },
       anexos: {
         maxArquivoMb: Math.round(config.anexosMaxArquivoBytes / (1024 * 1024)),
@@ -641,6 +648,7 @@ export async function criarServidor(config, { logger = console } = {}) {
           titulo: c.titulo,
           criadaEm: c.criada_em,
           atualizadaEm: c.atualizada_em,
+          modo: MODOS_CONVERSA.includes(c.modo) ? c.modo : 'normal',
           totalMensagens: Number(c.total_mensagens || 0),
           ultimaMensagem: c.ultima_mensagem ? String(c.ultima_mensagem).replace(/\s+/g, ' ').slice(0, 140) : '',
         })),
@@ -662,6 +670,11 @@ export async function criarServidor(config, { logger = console } = {}) {
     if (partes[1] === 'conversas' && partes[2]) {
       const conversaId = partes[2];
       if (metodo === 'GET' && partes.length === 3) {
+        return responderJson(res, 200, await montarConversa(conversaId));
+      }
+      if (metodo === 'POST' && partes.length === 4 && partes[3] === 'modo') {
+        const corpo = await lerCorpoJson(req, 5_000);
+        await motor.definirModo(conversaId, corpo.modo);
         return responderJson(res, 200, await montarConversa(conversaId));
       }
       if (metodo === 'DELETE' && partes.length === 3) {

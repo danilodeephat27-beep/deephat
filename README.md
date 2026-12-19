@@ -2,7 +2,7 @@
 
 Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e defensiva) e DevOps**. Conversa em português do Brasil, lembra do que é importante entre conversas e executa comandos e ferramentas no PC do Danilo por meio de um agente leve. Usa só serviços gratuitos.
 
-> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108) e peça 4 (pesquisa no GitHub, 120/120). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web e a pesquisa no GitHub foram rodados aqui. O instalador do Windows, as chaves reais e o deploy ficam para o Danilo.
+> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120) e peça 5 (OCR de imagens, Word e Excel, 130/130). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub e o OCR real foram rodados aqui. O instalador do Windows, as chaves reais e o deploy ficam para o Danilo.
 
 ## O que está nesta base
 
@@ -28,15 +28,14 @@ Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e 
 - **Compactação de contexto**, recuperação de resposta vazia/cortada e de tarefa interrompida.
 - **Tudo o que a missão 11 acrescentou**: cadeia ampliada, consumo de tokens, compactação em etapas, espera curta, recuperação, diagnóstico e verdade nas ações.
 - **Memória persistente** (fatos, preferências, decisões e resumos automáticos), tela **Memória** para ver, adicionar e apagar.
-- **Memória de longo prazo opcional** com OpenViking, por HTTP (seção 10).
-- **Pesquisa na web com fontes** (`pesquisar_web`): busca grátis em DuckDuckGo, Bing e Mojeek, lê as páginas e responde citando os links (seção 8).
-- **Pesquisa no GitHub** (`pesquisar_github`): busca repositórios, lê README e licença de um projeto e acha trechos de código, grátis e com a licença destacada (seção 9).
+- **OCR grátis em imagens** (print de tela, foto de documento) com `tesseract.js`, e leitura de **Word (.docx)**, **Excel (.xlsx)**, **txt**, **csv** e **md** (seção 4).
+- **Memória de longo prazo opcional** com OpenViking, por HTTP (seção 11).
+- **Pesquisa na web com fontes** (`pesquisar_web`): busca grátis em DuckDuckGo, Bing e Mojeek, lê as páginas e responde citando os links (seção 9).
+- **Pesquisa no GitHub** (`pesquisar_github`): busca repositórios, lê README e licença de um projeto e acha trechos de código, grátis e com a licença destacada (seção 10).
 - **Auto-melhoria** (`melhorar_codigo`) com card de confirmação, backup, testes numa cópia e publicação só se os testes passarem; e **backup no Codeberg** opcional.
 
 ## O que NÃO entra nesta base (fica para as próximas)
 
-- OCR
-- Ler Word e Excel
 - Modos "projeto" e "executar"
 
 A publicação da auto-melhoria no GitHub continua existindo, mas só roda se `GITHUB_TOKEN` e o repositório forem configurados pelo Danilo. O mesmo token, se existir, também é usado (de forma opcional) pela pesquisa de código no GitHub.
@@ -95,7 +94,7 @@ Para testar a interface **sem nenhuma chave de modelo**, use `LLM_PROVIDER=mock`
 npm test
 ```
 
-Os testes usam um provedor de modelo falso (HTTP compatível com OpenAI), um agente simulado, um OpenViking simulado, um buscador/páginas web falsos e um GitHub falso; não precisam de chave nem de internet. Incluem o fluxo com o OpenViking desligado e ligado (guardar conversa, commit, busca de memória no prompt e OpenViking fora do ar), a pesquisa na web com fontes (buscador que falha e o próximo funciona, leitura de página, erro claro quando todos falham e links no fim da resposta) e a pesquisa no GitHub (repositórios, detalhes com README e licença, código sem chave dentro do repositório, código com token, limite grátis estourado e links no fim da resposta).
+Os testes usam um provedor de modelo falso (HTTP compatível com OpenAI), um agente simulado, um OpenViking simulado, um buscador/páginas web falsos, um GitHub falso e um OCR simulado; não precisam de chave nem de internet. Incluem o fluxo com o OpenViking desligado e ligado (guardar conversa, commit, busca de memória no prompt e OpenViking fora do ar), a pesquisa na web com fontes (buscador que falha e o próximo funciona, leitura de página, erro claro quando todos falham e links no fim da resposta), a pesquisa no GitHub (repositórios, detalhes com README e licença, código sem chave dentro do repositório, código com token, limite grátis estourado e links no fim da resposta) e os anexos novos (Word e Excel gerados no próprio teste, OCR com tesseract simulado, limites de imagem e formatos recusados).
 
 Teste ponta a ponta com um OpenViking real já rodando (opcional):
 
@@ -149,9 +148,62 @@ Se o modelo falhar (limite/cota, HTTP 429, timeout, sem conexão, erro 5xx), o s
 
 A memória fica no banco (SQLite local ou Turso) e entra no prompt de toda conversa nova. Tipos: `fato`, `preferencia`, `decisao` e `resumo` (automático a cada `SUMMARY_EVERY` mensagens, padrão 6). Na tela **Memória** o Danilo vê, adiciona e apaga itens.
 
-Anexos pelo clipe: **PDF, imagem, vídeo e texto**. PDF e texto têm o texto extraído e enviado ao modelo; imagem e vídeo são guardados e o modelo é avisado. Limites por `ATTACH_MAX_FILE_MB` (padrão 10) e `ATTACH_MAX_TOTAL_MB` (padrão 20). Cada anexo tem link em `/api/anexos/<id>` (exige login).
+Anexos pelo clipe: **PDF, imagem, vídeo, texto e Word/Excel**. O detalhe de cada tipo, do OCR e dos limites está na seção 4. Cada anexo tem link em `/api/anexos/<id>` (exige login).
 
-## 4. Ferramentas e confirmação
+## 4. OCR de imagens e arquivos Word e Excel (grátis)
+
+O DeepHat lê o que o Danilo anexa pelo clipe, sem serviço pago e sem chave. O agente do PC não precisa estar ligado: a leitura acontece no próprio servidor.
+
+| Tipo de anexo | O que o DeepHat faz |
+| --- | --- |
+| Imagem (print de tela, foto): `png`, `jpg`, `jpeg`, `gif`, `bmp`, `webp`, `tif`, `tiff` | Passa por **OCR local grátis** (`tesseract.js`) e manda o texto reconhecido ao modelo, avisando que pode ter erros de leitura. |
+| Word: `docx` | Extrai parágrafos e tabelas (células separadas por `\|`) e manda o texto ao modelo. |
+| Excel: `xlsx` | Extrai as abas e as linhas de cada uma (`## Aba: Nome`, valores separados por `\|`) e manda ao modelo. |
+| Texto: `txt`, `md`, `csv`, `tsv`, `json`, `xml`, `log`, `yaml`, código etc. | Manda o texto direto ao modelo (são os "fáceis" de sempre). |
+| PDF | Já existia: extrai o texto quando o PDF tem texto. |
+| Vídeo | Continua só guardado; o modelo avisa que não analisa vídeo. |
+| `doc` e `xls` antigos, `.exe`, `.zip` etc. | Recusados com mensagem simples pedindo para salvar como `.docx`/`.xlsx` (ou outro formato aceito). |
+
+### Como funciona o OCR (grátis e local)
+
+- A biblioteca usada é a **tesseract.js** (Apache-2.0, roda em WebAssembly dentro do Node). Nada de chave, conta ou serviço pago.
+- Ela só é carregada quando chega uma imagem. Se por algum motivo não estiver instalada, a imagem ainda é recebida e guardada, e o modelo recebe um aviso claro de que o OCR não está disponível naquele servidor; o resto do DeepHat continua funcionando.
+- Na primeira vez, o `tesseract.js` baixa da internet o modelo de idioma (`por+eng` por padrão, TCP data do Tesseract) e guarda em `data/ocr-cache`. Nos usos seguintes ele reutiliza o que já baixou. O servidor precisa ter saída para a internet nesse primeiro uso.
+- O texto reconhecido entra no contexto do modelo como **Texto reconhecido da imagem por OCR**, com o aviso de que pode conter erros de leitura. O prompt manda o modelo dizer que o texto veio do OCR, conferir nomes e números e não inventar nada.
+- Se a imagem não tiver texto legível, estiver inválida, em formato não suportado (`svg`, `heic`, `heif`, `ico`), se o OCR estiver desligado, faltar a biblioteca ou o tempo acabar, a imagem é guardada e o modelo recebe o motivo exato. O modelo avisa o Danilo e **não inventa** o conteúdo.
+- O PNG/JPG de até 5 MB é o caso ideal. Print de tela em PNG e foto em JPG nítida funcionam bem; foto escura, tremida ou com letra pequena pode sair errada (o aviso de OCR existe justamente por isso).
+
+### Limite no Render free e caminhos grátis
+
+O Render free tem cerca de 512 MB de memória e CPU compartilhada. O `tesseract.js` é bem mais leve que o Tesseract compilado, mas uma imagem muito grande ou uma foto pesada pode deixar o OCR lento ou ser cancelada pelo tempo limite (`OCR_TIMEOUT_MS`, 45 s por padrão). Quando isso acontece, o DeepHat não quebra: cancela o OCR, guarda a imagem e avisa o Danilo com o motivo. Caminhos grátis que funcionam sempre:
+
+1. Mande um **print da tela** ou reduza a imagem (menos de 5 MB, de preferência PNG/JPG).
+2. Recorte só a parte que tem o texto.
+3. Use uma foto mais nítida e com boa luz, ou digite o texto (ou cole o trecho).
+4. Se tiver o mesmo conteúdo em PDF com texto, anexe o PDF.
+
+### Limites e variáveis (opcionais)
+
+| Variável | Padrão | Para que serve |
+| --- | --- | --- |
+| `ATTACH_MAX_FILE_MB` | `10` | Tamanho máximo de cada anexo (qualquer tipo). |
+| `ATTACH_IMAGE_MAX_MB` | `5` | Tamanho máximo de cada **imagem** (limite próprio, menor que o geral). Acima disso a resposta é clara: "Imagem grande demais...". |
+| `ATTACH_MAX_TOTAL_MB` | `20` | Limite total dos anexos pendentes. |
+| `ATTACH_TEXT_MAX_CHARS` | `12000` | Quanto texto extraído vai para o modelo (cortado com aviso claro). |
+| `OCR_ENABLED` | `1` | `0` desliga o OCR (a imagem sobe com aviso de OCR desligado). |
+| `OCR_LANG` | `por+eng` | Idiomas do OCR (`por`, `eng`, `por+eng` etc.). |
+| `OCR_TIMEOUT_MS` | `45000` | Tempo máximo do OCR antes de cancelar e avisar. |
+
+O site e a API também conhecem os limites: `GET /api/estado` traz `anexos.maxImagemMb` e `anexos.ocr`, e o site avisa antes de subir uma imagem acima do limite.
+
+### Limitações reais do Word e do Excel
+
+- O `.docx` lido mostra o texto dos parágrafos e das tabelas; imagens embutidas no documento não são lidas (para isso, tire um print e use o OCR).
+- O `.xlsx` mostra o **valor salvo** das células (fórmulas aparecem pelo último resultado salvo pelo Excel, não são recalculadas), as abas na ordem do arquivo e até 200 linhas por aba. Datas podem aparecer como número de série do Excel; abas ocultas aparecem como as outras.
+- Macros (`.docm`, `.xlsm`) e os formatos antigos `.doc`/`.xls` não são aceitos; salve como `.docx`/`.xlsx`.
+- O texto extraído de Word, Excel, PDF e texto é cortado no limite de `ATTACH_TEXT_MAX_CHARS` (padrão 12 mil caracteres), com aviso no final. Nunca é inventado conteúdo de arquivo que não pôde ser lido.
+
+## 5. Ferramentas e confirmação
 
 | Ferramenta | Onde executa | Pede confirmação? |
 | --- | --- | --- |
@@ -171,11 +223,11 @@ Quando uma ação precisa de confirmação, o servidor **não envia nada ao PC**
 
 O classificador de risco é uma heurística. As travas reais são o token do agente, a pasta de trabalho restrita, a confirmação e os privilégios normais do usuário.
 
-## 5. Resumo da tarefa
+## 6. Resumo da tarefa
 
 Quando um turno usa ferramentas, o servidor monta um resumo curto a partir dos passos que rodaram, sem depender do modelo. O resumo fica no campo `resumo` da mensagem final e aparece no chat num quadro com: **Feito**, **Testes e verificações**, **Saída dos comandos**, **Arquivos criados ou alterados**, **Caminhos no PC**, **Comandos repetidos evitados**, **Falhou, foi recusado ou ficou pendente** e **Próximos passos**. Ele só mostra o que o agente confirmou, com caminho absoluto do arquivo e saída real do comando.
 
-## 6. Agente no PC (Windows)
+## 7. Agente no PC (Windows)
 
 O pacote fica em `dist/DeepHatAgent-windows.zip` (gerado por `bash agent/build.sh`). Os mesmos arquivos ficam em `agent/`:
 
@@ -197,7 +249,7 @@ Passo a passo no PC:
 
 O agente é instalado em `%LOCALAPPDATA%\DeepHatAgent` (configuração, token e `agent.log`). Ele só trabalha na pasta escolhida, bloqueia `..`, caminhos absolutos, links simbólicos e não apaga pastas. Roda como usuário comum, sem administrador.
 
-## 7. Colocar na nuvem (opção gratuita)
+## 8. Colocar na nuvem (opção gratuita)
 
 A opção sem cartão é **Render Free + Turso Free**. O disco do Render free é apagado quando o serviço dorme ou é reimplantado; por isso o banco fica no Turso.
 
@@ -210,7 +262,7 @@ A opção sem cartão é **Render Free + Turso Free**. O disco do Render free é
 
 Também há `Dockerfile`, `docker-compose.yml` e `deploy.sh` para uma VPS com Docker + Caddy (HTTPS). Veja o `.env.example` para todas as variáveis.
 
-## 8. Pesquisa na web com fontes (grátis)
+## 9. Pesquisa na web com fontes (grátis)
 
 O DeepHat tem de volta a ferramenta `pesquisar_web`. Ele pesquisa na internet, abre as primeiras páginas e responde citando os links de onde tirou cada informação. Não precisa de chave, de cartão nem de serviço pago, e roda no próprio servidor do DeepHat (não precisa do agente do PC ligado).
 
@@ -243,9 +295,9 @@ Não é obrigatório configurar nada: a pesquisa funciona sem chave. Se quiser a
 
 ### Memória
 
-Cada pesquisa bem-sucedida aparece no resumo da tarefa (**Pesquisa na web: 1 de 1 consulta, N fontes, N páginas lidas**). O resultado da pesquisa fica no histórico da conversa, com os links. O DeepHat **não grava toda busca na memória automaticamente**, para não encher a tela Memória de assuntos passageiros: o modelo continua podendo usar `salvar_memoria` para fatos duradouros, e o OpenViking (seção 10), quando ligado, guarda a conversa. Para lembrar só o que importa, o caminho é esse.
+Cada pesquisa bem-sucedida aparece no resumo da tarefa (**Pesquisa na web: 1 de 1 consulta, N fontes, N páginas lidas**). O resultado da pesquisa fica no histórico da conversa, com os links. O DeepHat **não grava toda busca na memória automaticamente**, para não encher a tela Memória de assuntos passageiros: o modelo continua podendo usar `salvar_memoria` para fatos duradouros, e o OpenViking (seção 11), quando ligado, guarda a conversa. Para lembrar só o que importa, o caminho é esse.
 
-## 9. Pesquisa no GitHub (grátis)
+## 10. Pesquisa no GitHub (grátis)
 
 O DeepHat tem a ferramenta `pesquisar_github`, com três modos. Ela usa a API pública do GitHub (`api.github.com`), sem dependência nova e sem pedir cartão. O agente do PC não precisa estar ligado.
 
@@ -287,7 +339,7 @@ Cada repositório aparece com a licença e uma explicação curta em português:
 - Repositórios privados só aparecem com um `GITHUB_TOKEN` que tenha acesso a eles (e a busca de código use esse token).
 - O README é um trecho curto do início, sem imagens nem badges.
 
-## 10. Memória de longo prazo com OpenViking (opcional)
+## 11. Memória de longo prazo com OpenViking (opcional)
 
 O DeepHat pode somar à memória atual uma memória de longo prazo com o **OpenViking** (projeto separado: <https://github.com/volcengine/OpenViking>, site <https://openviking.ai>). A memória atual do DeepHat e a tela **Memória** continuam funcionando como estão.
 
@@ -345,7 +397,7 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 - O servidor do DeepHat precisa alcançar o `OPENVIKING_URL` (na mesma VPS: `http://127.0.0.1:1933`; em redes diferentes: use HTTPS).
 - O teste ponta a ponta com OpenViking real cobre sessão, mensagens, commit, busca por embedding (com `openviking[local-embed]`) e injeção da memória no prompt. A extração automática de memórias pelo VLM não foi testada com um modelo real aqui (veja [RELATORIO.md](RELATORIO.md)).
 
-## 11. Segurança
+## 12. Segurança
 
 - Use **HTTPS** sempre que o servidor estiver exposto.
 - `APP_PASSWORD` e `AGENT_TOKEN` fortes e diferentes. Não faça commit do `.env`.
@@ -354,7 +406,7 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 - Chaves de modelo ficam só nas variáveis do servidor e nunca vão para o navegador.
 - Nesta peça nenhuma chave de API real foi usada.
 
-## 12. Estrutura do projeto
+## 13. Estrutura do projeto
 
 ```
 .
@@ -373,6 +425,8 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 │   ├── limites.js        controle de TPM, cota e espera
 │   ├── consumo.js        estimativa e resumo de tokens
 │   ├── anexos.js         extração e validação de anexos
+│   ├── office.js         leitura de Word (.docx) e Excel (.xlsx) sem serviço pago
+│   ├── ocr.js            OCR local grátis de imagens (tesseract.js)
 │   ├── auto-melhoria.js  melhoria do próprio código com backup e testes
 │   ├── codeberg.js       backup opcional no Codeberg
 │   ├── pesquisa-web.js   pesquisa grátis na web, leitura das páginas e fontes
@@ -391,7 +445,7 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 └── RELATORIO.md
 ```
 
-## 13. Problemas comuns
+## 14. Problemas comuns
 
 | Sintoma | O que fazer |
 | --- | --- |
@@ -404,8 +458,13 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 | Página apareceu como "não lida" | O site bloqueou a leitura ou usa só JavaScript/PDF. O modelo cita o link com o resumo do buscador e avisa que não leu a página. |
 | "O limite grátis do GitHub foi atingido" | Espere o horário indicado no erro (de Brasília) e peça de novo. Se usar muito, coloque um `GITHUB_TOKEN` (pode ser um token só de leitura pública) no Render para aumentar o limite. |
 | Busca de código no GitHub pediu chave | Informe o repositório (`dono/nome`) no pedido, ou configure `GITHUB_TOKEN` no servidor. Repositórios e detalhes funcionam sem chave. |
+| "O OCR não está disponível neste servidor" | A biblioteca `tesseract.js` não foi instalada. Rode `npm ci` (ela está nas dependências) e reinicie; ou envie o texto digitado/PDF com texto. |
+| "O OCR passou do tempo limite" | A imagem é grande ou pesada para o Render free. Reduza a imagem, recorte só o texto, tire um print da tela ou digite o texto. A imagem continua guardada. |
+| "Não encontrei texto legível na imagem" | A imagem pode estar escura, tremida, sem texto ou com letra pequena. Envie uma foto mais nítida em PNG/JPG ou digite o texto. |
+| Word ou Excel recusado | Os formatos antigos `.doc`/`.xls` não são aceitos. Salve como `.docx`/`.xlsx` e anexe de novo. |
+| "Imagem grande demais" | O limite para imagens é `ATTACH_IMAGE_MAX_MB` (padrão 5 MB), menor que o limite geral de arquivo. Diminua a imagem, tire um print menor ou envie em PDF. |
 
-## 14. O que depende do Danilo
+## 15. O que depende do Danilo
 
 1. **Criar as contas e chaves grátis** (Inferway, e opcionalmente Groq, OpenRouter, Malibu, NVIDIA, Cloudflare, OrcaRouter).
 2. **Criar o Turso** (banco gratuito) para a memória não se perder no Render free.
@@ -413,6 +472,7 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 4. **Fazer o deploy** (Render + Turso ou VPS) e abrir o chat uma vez.
 5. **Instalar o agente no Windows** com `instalar.bat`, URL e `AGENT_TOKEN`, e confirmar **Agente online**.
 6. **Testar de verdade** com um modelo real: conversa, listar arquivos, ação com confirmação, tela Memória, uma pergunta que use a pesquisa na web e outra que use a pesquisa no GitHub (confira se os links das fontes e a licença aparecem na resposta).
-7. **Opcional:** criar um `GITHUB_TOKEN` só de leitura pública no GitHub e colocar no Render para liberar a busca de código em qualquer repositório e aumentar o limite grátis. Sem ele, a pesquisa no GitHub já funciona para repositórios, detalhes e código dentro de um repositório informado.
+7. **Testar os anexos novos:** mandar um print de tela (PNG/JPG) e conferir se o modelo usa o texto do OCR e avisa que pode ter erros; anexar um `.docx` e um `.xlsx` e conferir se o texto e as abas aparecem na resposta. No Render free, ver se o OCR responde dentro do tempo; se demorar, seguir a seção 4 (imagem menor/print).
+8. **Opcional:** criar um `GITHUB_TOKEN` só de leitura pública no GitHub e colocar no Render para liberar a busca de código em qualquer repositório e aumentar o limite grátis. Sem ele, a pesquisa no GitHub já funciona para repositórios, detalhes e código dentro de um repositório informado.
 
 Detalhes do que foi feito e testado estão em [RELATORIO.md](RELATORIO.md).

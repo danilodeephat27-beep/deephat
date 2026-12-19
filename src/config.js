@@ -259,10 +259,19 @@ export function carregarConfig(env = process.env) {
     tempoAgenteMs: inteiroEnv(env.AGENT_TIMEOUT_MS, 135_000, { min: 1000, max: 3_600_000 }),
     tempoInstalacaoMs: Math.max(60_000, Number(env.AGENT_INSTALL_TIMEOUT_MS || 300_000)),
     agenteSaidaMaxChars: inteiroEnv(env.AGENT_OUTPUT_MAX_CHARS, 60_000, { min: 1000, max: 1_000_000 }),
-    // Anexos do chat (PDF, imagem, vídeo e texto).
+    // Anexos do chat (PDF, imagem, vídeo, texto, Word .docx e Excel .xlsx).
     anexosMaxArquivoBytes: inteiroEnv(env.ATTACH_MAX_FILE_MB, 10, { min: 1, max: 50 }) * 1024 * 1024,
     anexosMaxTotalBytes: inteiroEnv(env.ATTACH_MAX_TOTAL_MB, 20, { min: 1, max: 100 }) * 1024 * 1024,
+    // Limite próprio para imagem (o OCR consome mais memória e tempo).
+    anexosImagemMaxBytes: inteiroEnv(env.ATTACH_IMAGE_MAX_MB, 5, { min: 1, max: 50 }) * 1024 * 1024,
     anexoTextoMaxChars: inteiroEnv(env.ATTACH_TEXT_MAX_CHARS, 12_000, { min: 500, max: 200_000 }),
+    // OCR grátis e local para imagens (tesseract.js, WebAssembly).
+    ocr: {
+      habilitado: env.OCR_ENABLED !== '0',
+      linguagens: String(env.OCR_LANG || 'por+eng').trim().toLowerCase(),
+      timeoutMs: inteiroEnv(env.OCR_TIMEOUT_MS, 45_000, { min: 2000, max: 180_000 }),
+      cachePath: path.resolve(env.DATA_DIR || './data', 'ocr-cache'),
+    },
     // Auto-melhoria: o DeepHat altera o próprio código com backup, testes e
     // publicação no GitHub só depois da confirmação no card. GITHUB_TOKEN
     // (já usado para leitura) precisa ter permissão de escrita no repositório.
@@ -410,6 +419,9 @@ export function carregarConfig(env = process.env) {
   }
   if (config.openViking.url && !/^https?:\/\/[^\s]+$/i.test(config.openViking.url)) {
     throw new Error('OPENVIKING_URL inválida. Use o endereço completo, por exemplo http://127.0.0.1:1933.');
+  }
+  if (!/^[a-z_]{2,10}(\+[a-z_]{2,10}){0,2}$/.test(config.ocr.linguagens)) {
+    throw new Error('OCR_LANG inválida. Use códigos de idioma do Tesseract, por exemplo por+eng.');
   }
   if (config.pesquisaWeb.mecanismoUrl) {
     if (!/^https?:\/\/[^\s]+$/i.test(config.pesquisaWeb.mecanismoUrl) || !config.pesquisaWeb.mecanismoUrl.includes('{q}')) {

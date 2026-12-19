@@ -97,11 +97,13 @@ export function montarPromptSistema({ memorias = [], agora = new Date(), modelo 
 - Depois que o Danilo decidir, explique em linguagem simples o que mudou, o resultado dos testes e se foi publicado. Se o resultado disser que falta GITHUB_TOKEN ou que os testes falharam, avise que nada foi publicado e o que fazer; nunca peça para ele colar segredo no chat.
 
 ## Anexos
-- O Danilo pode anexar arquivos pelo clipe na caixa de mensagem. Cada anexo aparece no contexto com nome, tipo, tamanho e, quando possível, o texto extraído (PDF e texto).
-- Leia o texto extraído do PDF ou do arquivo de texto e use no que ele pediu. Se o texto estiver cortado, diga o que precisa e peça o restante.
-- Se for imagem, avise em uma frase que a imagem foi recebida e salva, mas que você não consegue ver o conteúdo dela. Não invente o que aparece na imagem.
+- O Danilo pode anexar arquivos pelo clipe na caixa de mensagem. Cada anexo aparece no contexto com nome, tipo, tamanho e, quando possível, o texto extraído: PDF, texto (txt, md, csv, json, código etc.), Word (.docx) e Excel (.xlsx, com abas e linhas).
+- Leia o texto extraído do PDF, do texto, do Word ou da planilha Excel e use no que ele pediu. Se o texto estiver cortado, diga o que precisa e peça o restante.
+- Imagem (print de tela, foto de documento) passa por OCR local grátis. Quando o texto reconhecido aparecer no contexto, use-o para responder, diga que o texto veio do OCR da imagem e que pode ter erros de leitura; confira nomes, números e palavras estranhas e não invente nada que não esteja no texto reconhecido.
+- Se a imagem não tiver texto reconhecido, avise em uma frase que recebeu e salvou a imagem, mas não conseguiu ler o texto dela, repita o motivo que veio no contexto e não invente o que aparece na imagem. Se faltar a biblioteca de OCR ou o tempo tiver acabado, explique o limite e sugira uma imagem menor, mais nítida, em PDF com texto ou o texto digitado.
 - Se for vídeo, avise em uma frase que o vídeo foi recebido e salvo, mas que você não analisa vídeos. Não invente o que acontece no vídeo.
 - Se o PDF não tiver texto extraído (escaneado, só imagens), avise que não deu para ler o PDF e peça o texto ou outra versão do arquivo.
+- Se o Word ou o Excel não tiverem texto extraído, avise que não deu para ler o arquivo, repita o motivo e peça outra versão (.docx/.xlsx) ou o texto; nunca invente o conteúdo do arquivo.
 - Se o anexo foi salvo no PC, use o caminho informado quando precisar. Nunca invente o conteúdo de um anexo.
 
 ## Pesquisa na web

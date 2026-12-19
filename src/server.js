@@ -20,6 +20,8 @@ import {
   nomeOriginalLimpo,
   nomeParaPc,
 } from './anexos.js';
+import { extrairTextoDocx, extrairTextoXlsx } from './office.js';
+import { reconhecerTextoImagem } from './ocr.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const COOKIE_SESSAO = 'dh_sessao';
@@ -121,6 +123,7 @@ function mapearAnexo(a) {
     categoria: a.categoria,
     tamanho: Number(a.tamanho || 0),
     aviso: a.aviso || '',
+    temTexto: Boolean(a.texto),
     pcCaminho: a.pc_caminho || '',
     pcErro: a.pc_erro || '',
     criadaEm: a.criada_em,
@@ -248,8 +251,11 @@ export async function criarServidor(config, { logger = console } = {}) {
       anexos: {
         maxArquivoMb: Math.round(config.anexosMaxArquivoBytes / (1024 * 1024)),
         maxTotalMb: Math.round(config.anexosMaxTotalBytes / (1024 * 1024)),
+        maxImagemMb: Math.round(config.anexosImagemMaxBytes / (1024 * 1024)),
         maxArquivoBytes: config.anexosMaxArquivoBytes,
         maxTotalBytes: config.anexosMaxTotalBytes,
+        maxImagemBytes: config.anexosImagemMaxBytes,
+        ocr: Boolean(config.ocr.habilitado),
         tipos: DESCRICAO_TIPOS_ACEITOS,
       },
     };
@@ -511,6 +517,13 @@ export async function criarServidor(config, { logger = console } = {}) {
         throw erro;
       }
       if (!buffer.length) throw new HttpError(400, 'O arquivo está vazio.');
+      if (categoria === 'imagem' && buffer.length > config.anexosImagemMaxBytes) {
+        const maxImagemMb = Math.round(config.anexosImagemMaxBytes / (1024 * 1024));
+        throw new HttpError(
+          413,
+          `Imagem grande demais: o limite para imagens é ${maxImagemMb} MB. Diminua a imagem (ou tire um print menor) ou envie em PDF.`,
+        );
+      }
       if (totalPendente + buffer.length > config.anexosMaxTotalBytes) {
         throw new HttpError(
           413,
@@ -529,6 +542,23 @@ export async function criarServidor(config, { logger = console } = {}) {
         const extraido = extrairTextoSimples(buffer, { maxChars: config.anexoTextoMaxChars });
         if (extraido.texto) texto = extraido.texto;
         else aviso = 'Não consegui ler o texto deste arquivo (parece binário ou vazio).';
+      } else if (categoria === 'word') {
+        const extraido = extrairTextoDocx(buffer, { maxChars: config.anexoTextoMaxChars });
+        if (extraido.texto) texto = extraido.texto;
+        else aviso = `Não consegui ler o texto deste arquivo Word (${extraido.erro || 'arquivo inválido ou vazio'}). Salve de novo como .docx ou cole o texto.`;
+      } else if (categoria === 'excel') {
+        const extraido = extrairTextoXlsx(buffer, { maxChars: config.anexoTextoMaxChars });
+        if (extraido.texto) texto = extraido.texto;
+        else aviso = `Não consegui ler esta planilha Excel (${extraido.erro || 'arquivo inválido ou vazio'}). Salve de novo como .xlsx ou cole os dados.`;
+      } else if (categoria === 'imagem') {
+        try {
+          const ocr = await reconhecerTextoImagem(buffer, { config, logger, nome, carregarTesseract: config.ocr.carregarTesseract });
+          if (ocr.texto) texto = ocr.texto;
+          else aviso = ocr.mensagem || 'Não consegui ler o texto da imagem.';
+        } catch (erro) {
+          logger.warn?.(`[ocr] falhou na imagem ${nome}: ${erro?.message || erro}`);
+          aviso = 'Não consegui ler o texto da imagem agora. Envie uma imagem mais nítida em PNG ou JPG, ou digite o texto.';
+        }
       }
 
       const id = randomUUID();
@@ -587,6 +617,10 @@ export async function criarServidor(config, { logger = console } = {}) {
         tipoResposta = tipoOriginal;
       } else if (anexo.categoria === 'texto') {
         tipoResposta = 'text/plain; charset=utf-8';
+      } else if (anexo.categoria === 'word') {
+        tipoResposta = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      } else if (anexo.categoria === 'excel') {
+        tipoResposta = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
       }
       const nomeAscii = String(anexo.nome || 'anexo').replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
       res.writeHead(200, {

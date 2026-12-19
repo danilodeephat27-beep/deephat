@@ -60,10 +60,13 @@ test('prompt de sistema orienta sobre auto-melhoria com segurança (confirmaçã
 test('prompt de sistema orienta sobre anexos (PDF/texto lidos; imagem e vídeo só recebidos)', () => {
   const prompt = montarPromptSistema({ memorias: [], modelo: 'modelo-teste' });
   assert.match(prompt, /## Anexos/);
-  assert.match(prompt, /Leia o texto extraído do PDF ou do arquivo de texto/);
-  assert.match(prompt, /Se for imagem, avise em uma frase que a imagem foi recebida e salva, mas que você não consegue ver o conteúdo dela/);
+  assert.match(prompt, /Leia o texto extraído do PDF, do texto, do Word ou da planilha Excel/);
+  assert.match(prompt, /Imagem \(print de tela, foto de documento\) passa por OCR local grátis/);
+  assert.match(prompt, /diga que o texto veio do OCR da imagem e que pode ter erros de leitura/);
+  assert.match(prompt, /Se a imagem não tiver texto reconhecido, avise em uma frase/);
   assert.match(prompt, /Se for vídeo, avise em uma frase que o vídeo foi recebido e salvo, mas que você não analisa vídeos/);
   assert.match(prompt, /Se o PDF não tiver texto extraído \(escaneado, só imagens\), avise que não deu para ler o PDF/);
+  assert.match(prompt, /Se o Word ou o Excel não tiverem texto extraído/);
 });
 
 test('notas internas de ação pedem resposta curta, direta e sem sermão', () => {

@@ -1,5 +1,45 @@
 # Relatório — DeepHat
 
+## Peça 5 — OCR de imagens e leitura de Word e Excel
+
+### O que foi feito
+
+- **OCR grátis e local para imagens** em `src/ocr.js`, usando `tesseract.js` 6.0.1 (Apache-2.0, WebAssembly) instalado como dependência. Sem chave, sem conta e sem serviço pago. A biblioteca só é carregada quando chega uma imagem; se faltar, o DeepHat devolve aviso claro e continua funcionando.
+  - Aceita `png`, `jpg/jpeg`, `gif`, `bmp`, `webp`, `tif/tiff`; `svg`, `heic`, `heif` e `ico` recebem aviso de formato não suportado. Confere os bytes mágicos antes de carregar o OCR (imagem inválida é detectada na hora).
+  - O texto reconhecido é normalizado e cortado em `ATTACH_TEXT_MAX_CHARS`; entra no contexto do modelo como **Texto reconhecido da imagem por OCR**, com aviso de que pode ter erros e ordem para não inventar nada.
+  - Sem texto legível, imagem inválida, OCR desligado (`OCR_ENABLED=0`), biblioteca ausente, erro ou tempo esgotado (`OCR_TIMEOUT_MS`, 45 s) devolvem aviso claro; a imagem é guardada e o chat continua. O worker do OCR é encerrado sempre no `finally`.
+- **Word (.docx) e Excel (.xlsx)** em `src/office.js`, sem serviço pago: abre o ZIP com `fflate` 0.8.2 (MIT) e lê o XML com expressões regulares, sem executar macros.
+  - `.docx`: parágrafos, tabelas (células separadas por `|`), quebras, tabs, acentos e entidades XML; ignora texto de controle (`instrText`/`delText`).
+  - `.xlsx`: abas (nome e ordem via `workbook.xml` + `rels`), `sharedStrings`, células inline, números, booleanos (`VERDADEIRO`/`FALSO`) e strings; até 200 linhas por aba; devolve `## Aba: Nome` e linhas `valor | valor`; corta no limite com aviso.
+  - Arquivo corrompido, vazio ou sem a parte esperada devolve `erro` e vira aviso claro no chat, sem inventar conteúdo.
+- **Anexos (`src/anexos.js`, `src/server.js`, `public/app.js`):** novas categorias `word` e `excel`; `.txt`, `.md`, `.csv` etc. continuam iguais; `.doc`/`.xls` antigos, `.exe`, `.zip` etc. são recusados com a lista do que é aceito. A extração não vaza no JSON da API (só `temTexto: true/false`). Download do Word/Excel mantém o tipo e os bytes originais. Front-end mostra os rótulos Word/Planilha Excel, "texto reconhecido por OCR" e confere o limite de imagem antes de subir.
+- **Limites:** `ATTACH_IMAGE_MAX_MB` (padrão 5 MB) separado do limite geral (`ATTACH_MAX_FILE_MB`, 10 MB), com mensagem simples ("Imagem grande demais... Diminua a imagem... ou envie em PDF"). `GET /api/estado` informa `anexos.maxImagemMb` e `anexos.ocr`. Novas variáveis opcionais: `OCR_ENABLED`, `OCR_LANG` (padrão `por+eng`, validada), `OCR_TIMEOUT_MS`.
+- **Prompt:** seção Anexos reescrita (OCR de imagem, Word, Excel, avisos e "nunca invente").
+- **Documentação:** README com a nova seção 4 (tabela de tipos, como funciona o OCR, limite no Render free e caminhos grátis, variáveis, limitações de Word/Excel), seções seguintes renumeradas, estrutura e problemas comuns; `.env.example` com o bloco de OCR e limite de imagem.
+
+### O que foi testado aqui
+
+- `npm test`: **130 testes, 130 passaram, 0 falharam** (120 antigos + 10 novos em `tests/office-ocr.test.js`, com dados falsos e sem internet). Os novos cobrem: classificação de `.docx`/`.xlsx` e recusa de `.doc`/`.xls`; texto simples (csv/md/binário); DOCX (parágrafos, tabela, acentos, entidades, corte, corrompido, sem documento, vazio); XLSX (abas, `sharedStrings`, inline, número, booleano, corte, limite de linhas, corrompido, sem abas); OCR (normalização, tesseract falso, worker encerrado, bloco do modelo); OCR sem biblioteca, desligado, formato não suportado, imagem inválida sem carregar OCR, sem texto, erro e tempo esgotado (2 s no teste); config e `OCR_LANG`; fluxo no chat com Word + Excel + csv + md no contexto e download; fluxo no chat com OCR entrega o texto reconhecido; Word corrompido, Planilha corrompida, `.doc` antigo, imagem acima de 1 MB recusada e OCR desligado com aviso.
+- **OCR real (tesseract.js de verdade):** num PNG de teste gerado aqui com o texto "DEEPHAT 123", `reconhecerTextoImagem` rodou em **899 ms** com `OCR_LANG=eng` e devolveu texto reconhecido ("ODEEFPHAT 12=" — a fonte de pixel art do teste confunde alguns glifos, mas prova o pipeline real: download/carregamento do modelo, WASM e leitura). Sem chave.
+- **Ajustes em testes antigos (comportamento novo esperado):** o teste de imagem em `tests/anexos.test.js` agora espera o aviso de OCR (e roda com `OCR_ENABLED=0`); o teste de prompt em `tests/prompt.test.js` espera a nova seção Anexos. Nenhuma asserção de comportamento foi enfraquecida.
+- Nada das peças 1 a 4 foi quebrado. Nenhuma chave real foi usada.
+
+### O que NÃO foi testado aqui
+
+- OCR com foto real de documento, print real de tela e o idioma padrão `por+eng` baixando os dois modelos ao vivo (o teste real usou `OCR_LANG=eng`); a precisão em letra pequena/ruidosa não foi medida.
+- OCR rodando no Render free (tempo e memória reais): só foi medido neste ambiente Linux. O limite de tempo e o caminho alternativo estão explicados no README.
+- Arquivos `.docx`/`.xlsx` gerados pelo Word/Excel de verdade (os testes usam ZIPs mínimos montados com `fflate`, com a mesma estrutura XML).
+- Conversa com modelo real usando OCR/Word/Excel e deploy no Render.
+
+### O que o Danilo precisa fazer
+
+1. Rodar `npm ci` (ou deixar o Render instalar as dependências do `package-lock.json`): entram `tesseract.js` e `fflate`, sem chave e sem plano pago.
+2. Testar no chat: mandar um print de tela PNG/JPG e pedir o que está escrito; anexar um `.docx` e um `.xlsx` e pedir um resumo. Conferir se o modelo cita o texto e, no caso de imagem, avisa que é OCR e pode ter erros.
+3. No Render free, ver se o OCR responde no tempo (padrão 45 s). Se a imagem for pesada, reduzir/tirar print menor ou digitar o texto, como na seção 4 do README.
+4. Opcional: ajustar `OCR_LANG`, `OCR_ENABLED`, `OCR_TIMEOUT_MS` ou `ATTACH_IMAGE_MAX_MB` no Render.
+
+Ficam para as próximas peças: modos "projeto" e "executar".
+
 ## Peça 4 — Pesquisa no GitHub
 
 ### O que foi feito

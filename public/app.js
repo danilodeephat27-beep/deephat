@@ -759,13 +759,14 @@ function formatarTamanho(bytes) {
 }
 
 function rotuloAnexo(anexo) {
-  return { pdf: 'PDF', imagem: 'Imagem', video: 'Vídeo', texto: 'Texto' }[anexo.categoria] || 'Arquivo';
+  return { pdf: 'PDF', imagem: 'Imagem', video: 'Vídeo', texto: 'Texto', word: 'Word', excel: 'Planilha Excel' }[anexo.categoria] || 'Arquivo';
 }
 
 function avisoDoAnexo(anexo, { curto = false } = {}) {
   const partes = [];
   if (anexo.aviso) partes.push(anexo.aviso);
-  else if (anexo.categoria === 'imagem') partes.push('o modelo não vê imagens: só recebe e guarda');
+  else if (anexo.categoria === 'imagem' && anexo.temTexto) partes.push('texto reconhecido por OCR');
+  else if (anexo.categoria === 'imagem') partes.push('sem texto reconhecido');
   else if (anexo.categoria === 'video') partes.push('vídeo não é analisado: só recebe e guarda');
   if (anexo.pcCaminho) partes.push(`salvo no PC em ${anexo.pcCaminho}`);
   else if (anexo.pcErro) partes.push(curto ? 'não foi salvo no PC (agente offline)' : `não foi salvo no PC (${anexo.pcErro})`);
@@ -872,6 +873,10 @@ async function anexarArquivos(lista) {
     const limite = estado.anexosLimites;
     if (limite?.maxArquivoBytes && arquivo.size > limite.maxArquivoBytes) {
       toast(`"${arquivo.name}" é grande demais. O limite por arquivo é ${limite.maxArquivoMb} MB.`, 'erro');
+      continue;
+    }
+    if (/^image\//i.test(arquivo.type || '') && limite?.maxImagemBytes && arquivo.size > limite.maxImagemBytes) {
+      toast(`A imagem "${arquivo.name}" é grande demais. O limite para imagens é ${limite.maxImagemMb} MB. Diminua a imagem ou envie em PDF.`, 'erro');
       continue;
     }
     if (limite?.maxTotalBytes) {

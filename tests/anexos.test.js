@@ -168,8 +168,8 @@ test('PDF com texto entrega o texto ao modelo; PDF escaneado avisa que não deu 
   }
 });
 
-test('imagem e vídeo são aceitos e guardados; o modelo é avisado que não vê nem analisa o conteúdo', async () => {
-  const amb = await criarAmbiente({ handler: () => texto('Ok.'), env: { SUMMARY_EVERY: '1000' } });
+test('imagem inválida e vídeo são aceitos e guardados; o modelo é avisado que não deu para ler a imagem e não analisa vídeo', async () => {
+  const amb = await criarAmbiente({ handler: () => texto('Ok.'), env: { SUMMARY_EVERY: '1000', OCR_ENABLED: '0' } });
   try {
     const { cliente, conv } = await preparar(amb);
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from('imagem-falsa')]);
@@ -177,6 +177,8 @@ test('imagem e vídeo são aceitos e guardados; o modelo é avisado que não vê
     const upImg = await upload(amb.base, cliente, 'foto.png', png, 'image/png');
     assert.equal(upImg.status, 201);
     assert.equal(upImg.dados.anexo.categoria, 'imagem');
+    assert.equal(upImg.dados.anexo.temTexto, false);
+    assert.match(upImg.dados.anexo.aviso, /OCR|não consegui ler/i);
     const upVid = await upload(amb.base, cliente, 'clip.mp4', mp4, 'video/mp4');
     assert.equal(upVid.status, 201);
     assert.equal(upVid.dados.anexo.categoria, 'video');
@@ -188,8 +190,9 @@ test('imagem e vídeo são aceitos e guardados; o modelo é avisado que não vê
     assert.equal(r.status, 200);
     const msgModelo = amb.fake.chamadas[0].body.messages.at(-1).content;
     assert.match(msgModelo, /foto\.png/);
-    assert.match(msgModelo, /não consegue ver imagens/);
-    assert.match(msgModelo, /Não invente o que aparece na imagem/);
+    assert.match(msgModelo, /texto não pôde ser lido/);
+    assert.match(msgModelo, /não conseguiu ler o texto da imagem/);
+    assert.match(msgModelo, /não invente o que aparece nela/);
     assert.match(msgModelo, /clip\.mp4/);
     assert.match(msgModelo, /Vídeos não são analisados/);
 

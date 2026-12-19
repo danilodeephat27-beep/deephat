@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>DeepHat</title>
+  <meta name="description" content="DeepHat - assistente de cybersecurity e DevOps com memória e execução no PC.">
+  <meta name="theme-color" content="#0b1220">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/estilos.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <!-- Tela de login -->
+  <div id="tela-login" class="tela-login oculto">
+    <div class="login-card">
+      <div class="login-marca">
+        <img src="/favicon.svg" alt="" width="56" height="56">
+        <div>
+          <h1>DeepHat</h1>
+          <p>Seu assistente de cybersecurity e DevOps</p>
+        </div>
+      </div>
+      <form id="form-login" class="form-login" autocomplete="on" novalidate>
+        <label for="campo-senha">Senha de acesso</label>
+        <input id="campo-senha" name="senha" type="password" autocomplete="current-password" placeholder="Digite a senha do DeepHat" required autofocus>
+        <button id="btn-entrar" type="submit" class="btn-primario btn-largo">Entrar</button>
+        <p id="erro-login" class="erro-login" role="alert" hidden></p>
+      </form>
+      <p class="login-nota">Acesso restrito. A senha é definida pelo Danilo em <code>APP_PASSWORD</code> no servidor.</p>
+    </div>
+  </div>
+
+  <!-- Aplicação -->
+  <div id="app" class="app oculto">
+    <div id="fundo-sidebar" class="fundo-sidebar"></div>
+
+    <aside id="sidebar" class="sidebar" aria-label="Navegação">
+      <div class="sidebar-topo">
+        <div class="marca">
+          <img src="/favicon.svg" alt="" width="36" height="36">
+          <div>
+            <strong>DeepHat</strong>
+            <span>cybersecurity e DevOps</span>
+          </div>
+        </div>
+        <button id="btn-fechar-sidebar" class="btn-icone so-mobile" type="button" aria-label="Fechar menu">✕</button>
+      </div>
+
+      <button id="btn-nova" class="btn-nova" type="button">
+        <span aria-hidden="true">＋</span> Nova conversa
+      </button>
+
+      <nav id="lista-conversas" class="lista-conversas" aria-label="Conversas"></nav>
+
+      <div class="sidebar-rodape">
+        <button id="btn-backup-codeberg" class="nav-item" type="button" title="Enviar o código atual do DeepHat para o Codeberg">
+          <span class="nav-icone" aria-hidden="true">☁</span>
+          <span class="nav-texto">Fazer backup agora</span>
+        </button>
+        <button id="btn-memoria" class="nav-item" type="button">
+          <span class="nav-icone" aria-hidden="true">🧠</span>
+          <span class="nav-texto">Memória</span>
+          <span id="badge-memoria" class="badge">0</span>
+        </button>
+        <div id="status-rodape" class="status-rodape">DeepHat</div>
+        <button id="btn-sair" class="nav-item sair" type="button">
+          <span class="nav-icone" aria-hidden="true">⏻</span>
+          <span class="nav-texto">Sair</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="principal">
+      <header class="topo">
+        <button id="btn-menu" class="btn-icone so-mobile" type="button" aria-label="Abrir conversas">☰</button>
+        <div class="topo-titulo">
+          <h1 id="titulo-conversa">DeepHat</h1>
+          <span id="subtitulo-modelo" class="subtitulo"></span>
+        </div>
+        <div class="topo-status">
+          <div class="seletor-modelo">
+            <button id="pill-modelo" class="pill pill-botao" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="menu-modelos" title="Ver modelos e disponibilidade">
+              <span class="ponto"></span><span class="pill-texto"></span><span class="pill-seta" aria-hidden="true">▾</span>
+            </button>
+            <div id="menu-modelos" class="menu-modelos" hidden>
+              <p class="menu-modelos-titulo">Modelo do DeepHat</p>
+              <div id="lista-modelos" class="lista-modelos" role="listbox" aria-label="Modelos disponíveis"></div>
+              <p class="menu-modelos-dica">Clique em um modelo disponível para usá-lo nas próximas mensagens. A escolha fica salva. O padrão é o modelo sem filtro configurado no servidor.</p>
+            </div>
+          </div>
+          <span id="pill-agente" class="pill"><span class="ponto"></span><span class="pill-texto"></span></span>
+          <button id="btn-cancelar-comando" class="pill pill-botao pill-cancelar" type="button" hidden title="Cancelar o comando em andamento no PC">Cancelar comando</button>
+        </div>
+      </header>
+
+      <div id="faixa-aviso" class="faixa-aviso" role="status" hidden></div>
+
+      <!-- Chat -->
+      <section id="tela-chat" class="tela-chat">
+        <div id="mensagens" class="mensagens">
+          <div id="mensagens-conteudo" class="mensagens-conteudo"></div>
+        </div>
+        <div class="composer-area">
+          <div class="composer-area-inner">
+            <div id="dica-agente" class="dica-agente" hidden>
+              <span class="ponto-aviso" aria-hidden="true"></span>
+              <span>Agente do PC offline. Inicie o DeepHat no Windows para o assistente executar comandos e mexer em arquivos.</span>
+            </div>
+            <div id="anexos-pendentes" class="anexos-pendentes" hidden></div>
+            <form id="form-mensagem" class="composer">
+              <button id="btn-anexar" class="btn-anexar" type="button" aria-label="Anexar arquivo" title="Anexar arquivo: PDF, imagem, vídeo ou texto">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 6.5"/></svg>
+              </button>
+              <input id="entrada-arquivo" type="file" multiple hidden accept=".pdf,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.log,.yaml,.yml,.ini,.toml,.cfg,.conf,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.java,.c,.h,.cpp,.hpp,.cs,.go,.rs,.rb,.php,.html,.htm,.css,.scss,.sql,.sh,.bash,.bat,.cmd,.ps1,.srt,.vtt,.png,.jpg,.jpeg,.gif,.webp,.bmp,.svg,.heic,.heif,.tif,.tiff,.ico,.mp4,.webm,.mov,.mkv,.avi,.m4v,.mpeg,.mpg,.3gp,.wmv,text/*,application/pdf,image/*,video/*" />
+              <textarea id="entrada" rows="1" maxlength="8000" placeholder="Fale com o DeepHat..." aria-label="Mensagem"></textarea>
+              <button id="btn-enviar" class="btn-enviar" type="submit" aria-label="Enviar mensagem">
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 12l16-8-6 8 6 8-16-8z" fill="currentColor"/></svg>
+              </button>
+            </form>
+            <p class="nota-composer">O DeepHat pode executar ações no seu PC. Confira sempre as confirmações antes de aprovar.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Memória -->
+      <section id="tela-memoria" class="tela-memoria" hidden>
+        <div class="memoria-conteudo">
+          <div class="memoria-cabecalho">
+            <div>
+              <h2>Memória do DeepHat</h2>
+              <p>O que ele lembra sobre você entre conversas. Apague o que não quiser que continue guardado.</p>
+            </div>
+            <button id="btn-voltar-chat" class="btn-sec" type="button">← Voltar ao chat</button>
+          </div>
+
+          <form id="form-memoria" class="form-memoria">
+            <select id="memoria-tipo" aria-label="Tipo de memória">
+              <option value="fato">Fato</option>
+              <option value="preferencia">Preferência</option>
+              <option value="decisao">Decisão</option>
+              <option value="resumo">Resumo</option>
+            </select>
+            <input id="memoria-conteudo" type="text" maxlength="1500" placeholder="Ex.: Prefiro respostas curtas e diretas." aria-label="Conteúdo da memória" required>
+            <button id="btn-add-memoria" class="btn-primario" type="submit">Adicionar</button>
+          </form>
+
+          <div id="lista-memorias" class="lista-memorias"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Confirmação de exclusão -->
+  <div id="modal-fundo" class="modal-fundo" hidden>
+    <div class="modal-caixa" role="alertdialog" aria-modal="true" aria-labelledby="modal-titulo" aria-describedby="modal-texto">
+      <h2 id="modal-titulo"></h2>
+      <p id="modal-texto"></p>
+      <div class="modal-acoes">
+        <button id="modal-cancelar" class="btn-sec" type="button">Cancelar</button>
+        <button id="modal-btn-confirmar" class="btn-perigo" type="button">Confirmar</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

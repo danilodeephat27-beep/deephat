@@ -1,0 +1,21 @@
+{
+  "name": "deephat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DeepHat - assistente de cybersecurity e DevOps na nuvem com agente de execucao para Windows",
+  "type": "module",
+  "main": "src/start.js",
+  "scripts": {
+    "start": "node src/start.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
+    "agent:build": "bash agent/build.sh",
+    "openviking:config": "node scripts/openviking-config.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "@libsql/client": "0.18.0",
+    "pdfjs-dist": "5.4.624"
+  }
+}

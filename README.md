@@ -2,7 +2,7 @@
 
 Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e defensiva) e DevOps**. Conversa em português do Brasil, lembra do que é importante entre conversas e executa comandos e ferramentas no PC do Danilo por meio de um agente leve. Usa só serviços gratuitos.
 
-> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120), peça 5 (OCR de imagens, Word e Excel, 130/130), peça 6 (modos normal, projeto e executar, 138/138) e peça 7 (teste do DeepHat-V1-7B contra o Qwen no Kaggle, 144/144). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub e o OCR real foram rodados aqui. O instalador do Windows, as chaves reais, o notebook no Kaggle e o deploy ficam para o Danilo.
+> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120), peça 5 (OCR de imagens, Word e Excel, 130/130), peça 6 (modos normal, projeto e executar, 138/138), peça 7 (teste do DeepHat-V1-7B contra o Qwen no Kaggle, 144/144) e peça 8 (publicado no ar: GitHub, Turso e Render free, 144/144 — https://deephat.onrender.com). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub, o OCR real e o deploy no Render com Turso foram rodados aqui. O instalador do Windows, o OpenViking e o notebook no Kaggle ficam para o Danilo.
 
 ## O que está nesta base
 
@@ -272,6 +272,18 @@ O agente é instalado em `%LOCALAPPDATA%\DeepHatAgent` (configuração, token e 
 
 A opção sem cartão é **Render Free + Turso Free**. O disco do Render free é apagado quando o serviço dorme ou é reimplantado; por isso o banco fica no Turso.
 
+### Publicado (peça 8)
+
+| Item | Valor |
+| --- | --- |
+| Site | https://deephat.onrender.com (login com `APP_PASSWORD`) |
+| Repositório | https://github.com/danilodeephat27-beep/deephat (branch `main`) |
+| Render | serviço `deephat` (`srv-dcjkdls0916s73b543vg`), runtime Node, plano free, região Ohio, build `npm ci`, start `npm start`, health check `/api/health` |
+| Turso | banco `deephat` (AWS US East, Virgínia), tabelas `sessoes`, `conversas`, `mensagens`, `memorias`, `acoes`, `anexos`, `ajustes`, `consumo_tokens` |
+| Modelo | Inferway, `qwen/qwen4-35b-a3b-uncensored` |
+
+No Render free o serviço dorme sem uso e acorda no primeiro acesso (pode levar alguns segundos). O deploy é automático a cada push no `main`. As chaves ficam só nas variáveis do Render e no arquivo local do Danilo; não estão no repositório.
+
 1. Crie o banco gratuito no Turso e copie a URL (`libsql://...`) e um token.
 2. Envie o código para um repositório seu no GitHub (quando o Danilo quiser).
 3. No Render: **New → Blueprint** → selecione o repositório. O `render.yaml` pede `APP_PASSWORD`, `AGENT_TOKEN`, `LLM_API_KEY`, `TURSO_DATABASE_URL` e `TURSO_AUTH_TOKEN`. Ajuste `LLM_PROVIDER`, `LLM_BASE_URL` e `LLM_MODEL` para a Inferway (ou outro provedor gratuito).
@@ -518,15 +530,16 @@ O notebook e o modelo **não foram rodados aqui** (não há GPU nesta máquina).
 
 ## 17. O que depende do Danilo
 
-1. **Criar as contas e chaves grátis** (Inferway, e opcionalmente Groq, OpenRouter, Malibu, NVIDIA, Cloudflare, OrcaRouter).
-2. **Criar o Turso** (banco gratuito) para a memória não se perder no Render free.
-3. **Definir `APP_PASSWORD` e `AGENT_TOKEN`** fortes.
-4. **Fazer o deploy** (Render + Turso ou VPS) e abrir o chat uma vez.
-5. **Instalar o agente no Windows** com `instalar.bat`, URL e `AGENT_TOKEN`, e confirmar **Agente online**.
-6. **Testar de verdade** com um modelo real: conversa, listar arquivos, ação com confirmação, tela Memória, uma pergunta que use a pesquisa na web e outra que use a pesquisa no GitHub (confira se os links das fontes e a licença aparecem na resposta).
-7. **Testar os anexos novos:** mandar um print de tela (PNG/JPG) e conferir se o modelo usa o texto do OCR e avisa que pode ter erros; anexar um `.docx` e um `.xlsx` e conferir se o texto e as abas aparecem na resposta. No Render free, ver se o OCR responde dentro do tempo; se demorar, seguir a seção 4 (imagem menor/print).
-8. **Testar os modos novos:** mandar `modo projeto`, ver a pílula mudar no topo e pedir uma tarefa de vários passos no PC; mandar `modo executar` e pedir um comando curto; mandar `modo normal` para voltar. Conferir se o resumo separa "Feito e confirmado" de "Não confirmado ou falhou" e se uma ação destrutiva no modo executar ainda pede confirmação.
-9. **Opcional — testar o DeepHat-V1-7B no Kaggle:** subir `kaggle/deephat-teste.ipynb`, ligar GPU T4 x2 e Internet, rodar tudo, baixar `respostas.csv` e rodar `node scripts/comparar-respostas.js respostas.csv`. Ler a tabela e o resumo antes de decidir qualquer troca de modelo (seção 15).
-10. **Opcional:** criar um `GITHUB_TOKEN` só de leitura pública no GitHub e colocar no Render para liberar a busca de código em qualquer repositório e aumentar o limite grátis. Sem ele, a pesquisa no GitHub já funciona para repositórios, detalhes e código dentro de um repositório informado.
+1. ~~Criar as contas e chaves grátis~~ — feito na peça 8 (Inferway, GitHub, Render e Turso).
+2. ~~Criar o Turso~~ — feito na peça 8 (banco `deephat`, schema aplicado).
+3. ~~Definir `APP_PASSWORD` e `AGENT_TOKEN`~~ — feito na peça 8 (salvos só nas variáveis do Render).
+4. ~~Fazer o deploy~~ — feito na peça 8 (https://deephat.onrender.com).
+5. **Instalar o agente no Windows** com `instalar.bat`, URL `https://deephat.onrender.com` e `AGENT_TOKEN`, e confirmar **Agente online**.
+6. **Ligar o OpenViking (opcional):** ele precisa de um lugar com disco que não seja o Render free (PC do Danilo ou VPS); veja a seção 12.
+7. **Testar de verdade** com um modelo real: conversa, listar arquivos, ação com confirmação, tela Memória, uma pergunta que use a pesquisa na web e outra que use a pesquisa no GitHub (confira se os links das fontes e a licença aparecem na resposta).
+8. **Testar os anexos novos:** mandar um print de tela (PNG/JPG) e conferir se o modelo usa o texto do OCR e avisa que pode ter erros; anexar um `.docx` e um `.xlsx` e conferir se o texto e as abas aparecem na resposta. No Render free, ver se o OCR responde dentro do tempo; se demorar, seguir a seção 4 (imagem menor/print).
+9. **Testar os modos novos:** mandar `modo projeto`, ver a pílula mudar no topo e pedir uma tarefa de vários passos no PC; mandar `modo executar` e pedir um comando curto; mandar `modo normal` para voltar. Conferir se o resumo separa "Feito e confirmado" de "Não confirmado ou falhou" e se uma ação destrutiva no modo executar ainda pede confirmação.
+10. **Opcional — testar o DeepHat-V1-7B no Kaggle:** subir `kaggle/deephat-teste.ipynb`, ligar GPU T4 x2 e Internet, rodar tudo, baixar `respostas.csv` e rodar `node scripts/comparar-respostas.js respostas.csv`. Ler a tabela e o resumo antes de decidir qualquer troca de modelo (seção 15).
+11. **Opcional:** criar um `GITHUB_TOKEN` só de leitura pública no GitHub e colocar no Render para liberar a busca de código em qualquer repositório e aumentar o limite grátis. Sem ele, a pesquisa no GitHub já funciona para repositórios, detalhes e código dentro de um repositório informado.
 
 Detalhes do que foi feito e testado estão em [RELATORIO.md](RELATORIO.md).

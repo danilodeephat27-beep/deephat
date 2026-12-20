@@ -1,5 +1,22 @@
 # Relatório — DeepHat
 
+## Peça 8 — Publicar o DeepHat no ar (GitHub, Turso e Render free)
+
+### O que foi feito
+
+- **GitHub:** push dos commits locais para `https://github.com/danilodeephat27-beep/deephat`, branch `main`, usando o `GITHUB_TOKEN` só no cabeçalho do comando (não ficou em arquivo nem em remote). O commit `76b359e8ed5125dc8077a269d1cdbb55b9052580` (peça 7) foi confirmado pela API do GitHub.
+- **Turso:** schema do projeto aplicado no banco `deephat` (`libsql://deephat-danilodeephat27.aws-us-east-1.turso.io`) com `TURSO_AUTH_TOKEN`, pelo próprio `abrirBanco` de `src/db.js` (inclui as migrações de `mensagens.resumo` e `conversas.modo`). Tabelas confirmadas: `sessoes`, `conversas`, `mensagens`, `memorias`, `acoes`, `anexos`, `ajustes`, `consumo_tokens` (todas vazias antes do teste).
+- **Render:** serviço `deephat` (`srv-dcjkdls0916s73b543vg`, https://deephat.onrender.com) criado pela API com runtime Node, plano free, região Ohio, build `npm ci`, start `npm start`, health check `/api/health` e as variáveis pedidas (`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `LLM_PROVIDER=custom`, `LLM_BASE_URL=https://api.inferway.ai/v1`, `LLM_MODEL=qwen/qwen4-35b-a3b-uncensored`, `LLM_API_KEY`, `AGENT_TOKEN`, `APP_PASSWORD`, `NODE_ENV=production`, `TRUST_PROXY=1`, `PORT=10000`). O primeiro pedido sem `runtime` devolveu 400; com `runtime: node` no `serviceDetails`, devolveu 201.
+- **Deploy:** `dep-dcjkdm40916s73b54630` passou de `build_in_progress` para `live` em cerca de 30 s, no commit `76b359e819...`.
+- **Verificação:** `/api/health` devolveu 200 com `{"ok":true,"app":"DeepHat","versao":"1.0.0",...}`; login com `APP_PASSWORD` funcionou; `/api/estado` devolveu 200 com `"banco":"turso"`, modelo `qwen/qwen4-35b-a3b-uncensored` `configurado: true` e `modoSimulado: false`; uma mensagem no modo normal respondeu em 2,2 s com texto real do modelo; o Turso passou a ter 1 conversa, 2 mensagens e 1 sessão, confirmando a gravação no banco.
+- **Documentação:** README com o estado atual, seção 9 com o que está publicado e seção 17 atualizada; RELATORIO com esta peça. Nenhuma chave foi escrita no repositório (o arquivo de chaves ficou fora dele e foi apagado no fim).
+
+### O que NÃO foi testado aqui
+
+- O instalador do Windows e o agente no PC do Danilo (fica para ele).
+- O OpenViking real (opcional; precisa de disco, que o Render free não guarda).
+- O notebook do Kaggle com GPU (peça 7).
+
 ## Peça 7 — Teste do DeepHat-V1-7B contra o Qwen no Kaggle (medir, não trocar)
 
 ### O que foi verificado no Hugging Face e no Kaggle (dezembro de 2026)

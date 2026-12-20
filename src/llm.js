@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { ID_INFERWAY_QWEN38, infoPublicaLLM, opcoesRuntimeLLM } from './config.js';
+import {
+  ID_INFERWAY_QWEN38,
+  MOTIVO_PC_OFFLINE,
+  PRESET_DEEPHAT_LOCAL,
+  ROTULO_DEEPHAT_LOCAL,
+  infoPublicaLLM,
+  opcoesRuntimeLLM,
+} from './config.js';
 import { diaDeHoje, estimarTokensMensagens, estimarTokensResposta, formatarHora } from './consumo.js';
 import { analisarLimite, motivoDiagnostico } from './limites.js';
 
@@ -334,14 +341,16 @@ export function criarLLM(config, { store = null, logger = null } = {}) {
     return selecionadoId;
   }
 
-  async function infoAtual() {
-    return infoPublicaLLM(config, await lerSelecionado());
+  async function infoAtual(contextoLocal = null) {
+    return infoPublicaLLM(config, await lerSelecionado(), contextoLocal);
   }
 
   // Escolhe um preset disponível e salva no banco. Vale para as próximas mensagens.
-  async function definirModelo(id) {
+  // O DeepHat-V1-7B (PC ligado) só pode ser escolhido com o agente online.
+  async function definirModelo(id, { local = null } = {}) {
     const alvo = String(id || '').trim();
-    const base = infoPublicaLLM(config, '');
+    const ctx = local && typeof local === 'object' ? local : {};
+    const base = infoPublicaLLM(config, '', ctx);
     if (llm.modoSimulado) {
       if (alvo !== 'mock') {
         const erro = new Error('No modo demonstração não existe outro modelo para escolher.');
@@ -349,12 +358,22 @@ export function criarLLM(config, { store = null, logger = null } = {}) {
         throw erro;
       }
       selecionadoId = '';
-      return infoAtual();
+      return infoAtual(ctx);
+    }
+    if (alvo === PRESET_DEEPHAT_LOCAL) {
+      if (!ctx.disponivel) {
+        const erro = new Error(`${ROTULO_DEEPHAT_LOCAL} não está disponível agora: ${ctx.motivo || MOTIVO_PC_OFFLINE}.`);
+        erro.status = 400;
+        throw erro;
+      }
+      selecionadoId = PRESET_DEEPHAT_LOCAL;
+      if (store) await store.definirAjuste('modelo_preset', PRESET_DEEPHAT_LOCAL);
+      return infoAtual(ctx);
     }
     if (alvo === 'personalizado') {
       selecionadoId = '';
       if (store) await store.definirAjuste('modelo_preset', '');
-      return infoAtual();
+      return infoAtual(ctx);
     }
     const preset = base.presets.find((p) => p.id === alvo);
     if (!preset) {
@@ -369,7 +388,7 @@ export function criarLLM(config, { store = null, logger = null } = {}) {
     }
     selecionadoId = preset.id;
     if (store) await store.definirAjuste('modelo_preset', preset.id);
-    return infoAtual();
+    return infoAtual(ctx);
   }
 
   function log(msg) {

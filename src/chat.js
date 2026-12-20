@@ -24,6 +24,7 @@ import { blocoParaModeloAnexo } from './anexos.js';
 import { montarProgressoProjeto, montarResumoDaTarefa } from './resumoTarefa.js';
 import { estimarTokensMensagens } from './consumo.js';
 import { LLMError } from './llm.js';
+import { PRESET_DEEPHAT_LOCAL } from './config.js';
 
 const PADRAO_OVERFLOW =
   /context[\s_-]?length|maximum context|context window|too long|too large|payload too large|request entity too large|reduce the length|message size|tokens? per minute|por minuto|limite.*minuto/i;
@@ -96,6 +97,21 @@ function linhaAvisoFallback(f) {
 const LIMITE_RESULTADO = 12_000;
 const RESUMO_MAX_TOKENS = 600;
 const RESUMO_MAX_CHARS = 2500;
+
+// No DeepHat-V1-7B (PC ligado), modo normal: só conversa e pesquisa na web.
+const FERRAMENTAS_MODELO_LOCAL = DEFINICOES_FERRAMENTAS.filter((t) => t.function?.name === 'pesquisar_web');
+const OFERTA_QWEN =
+  'Para continuar agora com o **Qwen4** (que fica sempre ligado na nuvem), clique em **Usar Qwen4 agora** no aviso acima do chat ou escolha o Qwen no seletor de modelos.';
+const MENSAGEM_LOCAL_PC_OFFLINE =
+  `**O DeepHat-V1-7B precisa do PC ligado com o agente.** O agente do PC está offline agora, então o modelo local não pode responder. Sua mensagem ficou guardada nesta conversa. Ligue o PC, abra o DeepHat e mande a mensagem de novo.\n\n${OFERTA_QWEN}`;
+const MENSAGEM_LOCAL_ERRO =
+  `**O DeepHat-V1-7B não conseguiu responder no PC agora.** O modelo local encontrou um problema; nada foi inventado ou respondido por ele. Você pode tentar de novo ou ver o log do agente em %LOCALAPPDATA%\\DeepHatAgent\\agent.log.\n\n${OFERTA_QWEN}`;
+
+function erroModeloLocal(mensagem) {
+  const erro = new LLMError(mensagem);
+  erro.localIndisponivel = true;
+  return erro;
+}
 
 export class ErroConflito extends Error {
   constructor(mensagem) {
@@ -172,12 +188,15 @@ function gerarTitulo(texto) {
 }
 
 export function criarMotorChat({ config, store, llm, hub, logger = console }) {
-  function historicoParaModelo(mensagens, anexosPorMensagem = new Map(), { ultimaUsuarioId = '' } = {}) {
+  function historicoParaModelo(mensagens, anexosPorMensagem = new Map(), { ultimaUsuarioId = '', localPc = false } = {}) {
     // Mensagens com anexo podem passar do limite normal de caracteres para o
     // texto extraído (PDF/texto) caber até ATTACH_TEXT_MAX_CHARS; o teto total
     // do contexto continua valendo. O conteúdo extraído é processado e guardado
     // uma vez no envio; nas mensagens antigas o arquivo não é reenviado.
-    const limitePorMensagem = config.mensagemMaxChars + config.anexoTextoMaxChars;
+    // No modelo local o contexto é menor para caber no PC sem travar.
+    const limitePorMensagem = localPc
+      ? Math.min(config.mensagemMaxChars, config.deephatLocal.contextoMaxChars) + 0
+      : config.mensagemMaxChars + config.anexoTextoMaxChars;
     const { mensagens: historico, omitidas } = limitarHistorico(
       mensagens.map((m) => {
         const anexos = anexosPorMensagem.get(m.id) || [];
@@ -192,9 +211,9 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
         return { papel: m.papel === 'assistant' ? 'assistant' : 'user', content };
       }),
       {
-        limiteMensagens: config.historicoLimite,
+        limiteMensagens: localPc ? config.deephatLocal.historicoLimite : config.historicoLimite,
         maxCharsPorMensagem: limitePorMensagem,
-        maxCharsTotal: config.contextoMaxChars,
+        maxCharsTotal: localPc ? config.deephatLocal.contextoMaxChars : config.contextoMaxChars,
       },
     );
     return {
@@ -203,7 +222,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     };
   }
 
-  async function montarMensagensBase(conversaId, { modo = 'normal' } = {}) {
+  async function montarMensagensBase(conversaId, { modo = 'normal', localPc = false } = {}) {
     let [mensagens, memorias, anexos] = await Promise.all([
       store.listarMensagens(conversaId),
       store.listarMemorias(),
@@ -218,6 +237,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     const ultimaUsuario = [...mensagens].reverse().find((m) => m.papel === 'user');
     const { historico, omitidas } = historicoParaModelo(mensagens, anexosPorMensagem, {
       ultimaUsuarioId: ultimaUsuario?.id || '',
+      localPc,
     });
 
     // Se sobrou histórico antigo fora da janela enviada, garante que ele está
@@ -246,6 +266,9 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     });
     if (omitidas > 0) {
       sistema += `\n\n## Histórico longo\nAs ${omitidas} mensagens mais antigas desta conversa não foram enviadas para caber no limite do provedor. O resumo da conversa e a memória persistente estão no bloco acima. Se o Danilo citar algo antigo que não está no contexto, diga em uma frase que não tem esse trecho e peça para ele lembrar.`;
+    }
+    if (localPc) {
+      sistema += `\n\n## Modelo local no PC (DeepHat-V1-7B)\n- Neste turno, ignore a frase geral de que você roda na nuvem: você está rodando no PC do Danilo, pelo agente, e não na nuvem.\n- Você está no modo normal e só tem a ferramenta pesquisar_web. Não execute comandos, não leia nem escreva arquivos e não use outras ferramentas do PC.\n- Para ações no PC ou trabalho em vários passos, o Danilo precisa usar os modos projeto ou executar; nesses modos o DeepHat usa o modelo da nuvem (Qwen4).\n- Se o PC cair ou o modelo local não responder, o sistema avisa o Danilo e oferece o Qwen4. Não invente resultados.`;
     }
     return {
       mensagens: [{ role: 'system', content: sistema }, ...historico],
@@ -352,10 +375,110 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     throw new Error(`Ferramenta não permitida: ${nome}`);
   }
 
+  // Pede ao agente do PC para chamar o DeepHat-V1-7B local (llama.cpp).
+  // O agente devolve o mesmo formato OpenAI (content e tool_calls).
+  async function chamarModeloLocal(mensagensParaModelo, ferramentas) {
+    let resultado;
+    try {
+      resultado = await hub.enviarComando(
+        'chat_local',
+        {
+          messages: mensagensParaModelo,
+          tools: ferramentas,
+          temperature: 0.4,
+          max_tokens: config.deephatLocal.maxTokens,
+        },
+        { timeoutMs: config.deephatLocal.timeoutMs },
+      );
+    } catch (erro) {
+      if (erro?.name === 'AgenteOfflineError') {
+        throw erroModeloLocal(`**O PC desligou ou o agente ficou offline.** O DeepHat-V1-7B não pôde responder. Sua mensagem ficou guardada nesta conversa. Ligue o PC, abra o DeepHat e mande de novo.\n\n${OFERTA_QWEN}`);
+      }
+      if (erro?.name === 'AgenteTimeoutError') {
+        throw erroModeloLocal(`**O DeepHat-V1-7B demorou demais para responder no PC.** O agente continua online; tente de novo com uma pergunta mais curta.\n\n${OFERTA_QWEN}`);
+      }
+      throw erroModeloLocal(`**Não consegui falar com o DeepHat-V1-7B no PC agora.** ${erro?.message || 'falha desconhecida'}\n\n${OFERTA_QWEN}`);
+    }
+    if (resultado?.ok !== true) {
+      const detalhe = String(resultado?.erro || 'o agente não conseguiu concluir o pedido').slice(0, 800);
+      throw erroModeloLocal(`**O DeepHat-V1-7B não conseguiu responder no PC agora.** ${detalhe}\n\n${OFERTA_QWEN}`);
+    }
+    let dados;
+    try {
+      dados = JSON.parse(String(resultado.saida || ''));
+    } catch {
+      throw erroModeloLocal(`**O agente devolveu uma resposta inválida do DeepHat-V1-7B.**\n\n${OFERTA_QWEN}`);
+    }
+    if (!dados || typeof dados !== 'object' || typeof dados.content !== 'string') {
+      throw erroModeloLocal(`**O agente devolveu uma resposta vazia do DeepHat-V1-7B.**\n\n${OFERTA_QWEN}`);
+    }
+    const toolCalls = Array.isArray(dados.toolCalls)
+      ? dados.toolCalls
+          .filter((tc) => tc && typeof tc.name === 'string' && tc.name.trim())
+          .map((tc, i) => {
+            let args = tc.arguments;
+            if (typeof args !== 'string') args = JSON.stringify(args ?? {});
+            return { id: String(tc.id || `local_${Date.now()}_${i}`), name: tc.name.trim(), arguments: args };
+          })
+      : [];
+    return {
+      content: dados.content,
+      toolCalls,
+      modeloUsado: String(dados.modeloUsado || 'DeepHat-V1-7B'),
+      finishReason: String(dados.finishReason || ''),
+      truncada: dados.finishReason === 'length',
+      localPc: true,
+    };
+  }
+
   async function turnoComModelo(conversaId, { notaInterna = null, passosIniciais = [] } = {}) {
     const conversa = await store.obterConversa(conversaId);
     let modoAtual = MODOS_TRABALHO.includes(conversa?.modo) ? conversa.modo : 'normal';
-    const base = await montarMensagensBase(conversaId, { modo: modoAtual });
+    const selecionado = (await llm.lerSelecionado?.()) || '';
+    const localInfo = hub.status().local || {};
+    const localSelecionado = selecionado === PRESET_DEEPHAT_LOCAL;
+    // O DeepHat-V1-7B só atende no modo normal. Nos modos projeto e executar
+    // o DeepHat segue com o Qwen4 na nuvem, como sempre.
+    const usarLocal = localSelecionado && modoAtual === 'normal';
+    const avisoLocalModo =
+      localSelecionado && modoAtual !== 'normal'
+        ? '> **Aviso:** o DeepHat-V1-7B (PC ligado) só funciona no modo normal. Neste modo, usei o modelo da nuvem (Qwen4).'
+        : '';
+
+    if (usarLocal) {
+      const estado = String(localInfo.estado || 'offline');
+      const emPreparo = ['baixando', 'preparando', 'carregando'].includes(estado);
+      if (!localInfo.online) {
+        const mensagem = await salvarResposta(conversaId, MENSAGEM_LOCAL_PC_OFFLINE);
+        await gerarResumoSeNecessario(conversaId);
+        return { mensagem, acaoPendente: null };
+      }
+      if (estado === 'erro') {
+        const detalhe = localInfo.mensagem ? ` Detalhe do agente: ${localInfo.mensagem}` : '';
+        const mensagem = await salvarResposta(conversaId, `${MENSAGEM_LOCAL_ERRO}${detalhe}`);
+        await gerarResumoSeNecessario(conversaId);
+        return { mensagem, acaoPendente: null };
+      }
+      if (emPreparo) {
+        const pct = Number(localInfo.progresso) || 0;
+        const texto = `**O DeepHat-V1-7B está sendo preparado no PC${pct ? ` (${pct}%)` : ''}.** ${localInfo.mensagem || 'Aguarde terminar o download e o carregamento do modelo.'}\n\nQuando ficar pronto, mande a mensagem de novo. O download é feito uma vez só (cerca de 4,7 GB).\n\n${OFERTA_QWEN}`;
+        const mensagem = await salvarResposta(conversaId, texto);
+        await gerarResumoSeNecessario(conversaId);
+        return { mensagem, acaoPendente: null };
+      }
+      if (!localInfo.baixado && !localInfo.pronto) {
+        // Primeira ativação com o agente online: começa o download no PC.
+        hub
+          .enviarComando('preparar_modelo_local', {}, { timeoutMs: config.deephatLocal.prepTimeoutMs })
+          .catch((erro) => logger.warn?.(`[local] falha ao pedir preparo: ${erro?.message || erro}`));
+        const texto = `**O DeepHat-V1-7B ainda não está baixado no PC.** Iniciei o download do modelo em GGUF de 4 bits (cerca de 4,7 GB) e do servidor llama.cpp. O agente continua online e o download é feito uma vez só.\n\nQuando terminar, mande a mensagem de novo. Se o agente for antigo e não souber preparar o modelo, reinstale o pacote atualizado do agente no PC.\n\n${OFERTA_QWEN}`;
+        const mensagem = await salvarResposta(conversaId, texto);
+        await gerarResumoSeNecessario(conversaId);
+        return { mensagem, acaoPendente: null };
+      }
+    }
+
+    const base = await montarMensagensBase(conversaId, { modo: modoAtual, localPc: usarLocal });
     const mensagens = base.mensagens;
     const historico = {
       quantidade: base.historicoQuantidade,
@@ -373,6 +496,10 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
           : config.maxPassos;
     const resumoAtual = (extra = {}) =>
       montarResumoDaTarefa({ passos, maxPassos: limiteDoModo(), repetidosEvitados, modo: modoAtual, ...extra });
+    // Respostas deste turno levam o aviso quando o DeepHat-V1-7B foi trocado
+    // pelo modelo da nuvem nos modos projeto/executar.
+    const salvarNoTurno = (texto, resumo = '') =>
+      salvarResposta(conversaId, avisoLocalModo ? `${avisoLocalModo}\n\n${texto}` : texto, resumo);
     let avisoFallback = null;
     const assinaturas = new Map();
     let repetidosEvitados = 0;
@@ -407,28 +534,37 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
       return mudou;
     }
 
+    const ferramentasDoTurno = usarLocal ? FERRAMENTAS_MODELO_LOCAL : DEFINICOES_FERRAMENTAS;
+    const maxTokensDoTurno = usarLocal ? config.deephatLocal.maxTokens : config.llm.maxTokens;
+    async function chamarModeloDoTurno(listaMensagens, ferramentas = ferramentasDoTurno, maxTokens = maxTokensDoTurno) {
+      if (usarLocal) return await chamarModeloLocal(listaMensagens, ferramentas);
+      return await llm.chat({ messages: listaMensagens, tools: ferramentas, maxTokens });
+    }
+
     async function chamarProtegido() {
-      const tools = DEFINICOES_FERRAMENTAS;
-      const maxTokens = config.llm.maxTokens;
+      const tools = ferramentasDoTurno;
       // Controle preventivo: se o pedido passar do orçamento de tokens/min do
-      // provedor, compacta antes de chamar.
-      for (let etapa = 0; etapa < 3; etapa++) {
-        const orcamento = llm.orcamentoAtual ? await llm.orcamentoAtual() : null;
-        if (!orcamento) break;
-        const { mensagens: podadas } = podarResultadosAntigos(mensagens, { maxChars: config.contextoMaxChars });
-        const estimado = estimarTokensMensagens(podadas, tools);
-        if (orcamento.restante <= 0 || estimado <= orcamento.restante) break;
-        const nivel = etapa === 0 ? 2 : 3;
-        const mudou = await reduzirContexto(nivel);
-        logger.log?.(`[contexto] compactado (nível ${nivel}) para caber em ${orcamento.restante} tokens/min`);
-        if (!mudou) break;
+      // provedor, compacta antes de chamar (só no modelo da nuvem).
+      if (!usarLocal) {
+        for (let etapa = 0; etapa < 3; etapa++) {
+          const orcamento = llm.orcamentoAtual ? await llm.orcamentoAtual() : null;
+          if (!orcamento) break;
+          const { mensagens: podadas } = podarResultadosAntigos(mensagens, { maxChars: config.contextoMaxChars });
+          const estimado = estimarTokensMensagens(podadas, tools);
+          if (orcamento.restante <= 0 || estimado <= orcamento.restante) break;
+          const nivel = etapa === 0 ? 2 : 3;
+          const mudou = await reduzirContexto(nivel);
+          logger.log?.(`[contexto] compactado (nível ${nivel}) para caber em ${orcamento.restante} tokens/min`);
+          if (!mudou) break;
+        }
       }
       let nivelReativo = 0;
       for (let tentativa = 0; tentativa < 4; tentativa++) {
         const { mensagens: paraModelo } = podarResultadosAntigos(mensagens, { maxChars: config.contextoMaxChars });
         try {
-          return await llm.chat({ messages: paraModelo, tools, maxTokens });
+          return await chamarModeloDoTurno(paraModelo);
         } catch (erro) {
+          if (erro?.localIndisponivel) throw erro;
           if (erro?.name !== 'LLMError' || !ehErroDeContexto(erro) || tentativa >= 3) throw erro;
           let mudou = false;
           while (!mudou && nivelReativo < 3) {
@@ -461,11 +597,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
           ];
           try {
             const { mensagens: podadas } = podarResultadosAntigos(continuacao, { maxChars: config.contextoMaxChars });
-            const contResposta = await llm.chat({
-              messages: podadas,
-              tools: DEFINICOES_FERRAMENTAS,
-              maxTokens: config.llm.maxTokens,
-            });
+            const contResposta = await chamarModeloDoTurno(podadas);
             if (contResposta.fallback) avisoFallback = contResposta.fallback;
             texto = juntarTextoContinuado(texto, contResposta.content || '');
             resposta = {
@@ -491,6 +623,16 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
       try {
         resposta = await obterRespostaComRecuperacao();
       } catch (erro) {
+        // DeepHat-V1-7B no PC: PC caiu, modelo com problema ou tempo esgotado.
+        // Nada de erro feio: avisa em linguagem simples e oferece o Qwen4.
+        if (usarLocal && erro?.localIndisponivel) {
+          const resumoParcial = resumoAtual();
+          const fontes = blocoFontesConsultadas(passos);
+          const texto = `${erro.message}${fontes}${resumoParcial ? `\n\n${resumoParcial}` : ''}`;
+          const mensagem = await salvarNoTurno(texto, resumoParcial);
+          await gerarResumoSeNecessario(conversaId);
+          return { mensagem, acaoPendente: null };
+        }
         if (erro?.name !== 'LLMError' || passos.length === 0) throw erro;
         // Falhou no meio da tarefa: tenta de novo/reassumir mantendo o que já
         // foi feito. Se ainda assim não der, salva o progresso real.
@@ -506,7 +648,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
         if (!recuperada) {
           const resumoParcial = resumoAtual();
           const texto = `Não consegui continuar a tarefa agora porque os modelos/provedores não responderam. Nada além do que está no resumo abaixo foi executado de verdade.${resumoParcial ? `\n\n${resumoParcial}` : ''}\n\nDiga "continuar" para eu retomar do passo onde parei.`;
-          const mensagem = await salvarResposta(conversaId, texto, resumoParcial);
+          const mensagem = await salvarNoTurno(texto, resumoParcial);
           await gerarResumoSeNecessario(conversaId);
           return { mensagem, acaoPendente: null };
         }
@@ -529,7 +671,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
         const conteudo = avisoFallback
           ? `${linhaAvisoFallback(avisoFallback)}${respostaComFontes ? `\n\n${respostaComFontes}` : ''}`
           : respostaComFontes;
-        const mensagem = await salvarResposta(conversaId, conteudo, resumo);
+        const mensagem = await salvarNoTurno(conteudo, resumo);
         await gerarResumoSeNecessario(conversaId);
         return { mensagem, acaoPendente: null };
       }
@@ -548,6 +690,13 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
       let passoPendente = null;
 
       for (const tc of resposta.toolCalls) {
+        // O DeepHat-V1-7B só pode conversar e pesquisar na web no modo normal.
+        if (usarLocal && tc.name !== 'pesquisar_web') {
+          const msg = `A ferramenta "${tc.name}" não está disponível no DeepHat-V1-7B (PC ligado) no modo normal. Só conversa e pesquisa na web funcionam aqui.`;
+          passos.push({ ferramenta: tc.name, args: {}, ok: false, erro: msg });
+          mensagens.push({ role: 'tool', tool_call_id: tc.id, content: `ERRO: ${msg}` });
+          continue;
+        }
         let args;
         try {
           args = validarArgumentos(tc.name, extrairArgs(tc));
@@ -649,7 +798,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
           'Vou precisar da sua confirmação antes de continuar. Confira a ação abaixo e clique em **Confirmar** ou **Recusar**.';
         const conteudo = avisoFallback ? `${linhaAvisoFallback(avisoFallback)}\n\n${baseTexto}` : baseTexto;
         const resumo = resumoAtual();
-        const mensagem = await salvarResposta(conversaId, conteudo, resumo);
+        const mensagem = await salvarNoTurno(conteudo, resumo);
         await gerarResumoSeNecessario(conversaId);
         return { mensagem, acaoPendente };
       }
@@ -674,7 +823,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     } else {
       textoLimite = `Atingi o limite de ${limiteFinal} passos desta tarefa sem chegar ao fim. Nada do que apareceu acima foi inventado; se alguma ação foi executada, ela já aconteceu de verdade. Para ir além, aumente CHAT_MAX_STEPS no servidor ou peça para eu continuar de onde parei.`;
     }
-    const mensagem = await salvarResposta(conversaId, textoLimite, resumoLimite);
+    const mensagem = await salvarNoTurno(textoLimite, resumoLimite);
     await gerarResumoSeNecessario(conversaId);
     return { mensagem, acaoPendente: null };
   }

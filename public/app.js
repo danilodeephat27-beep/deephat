@@ -247,6 +247,7 @@ async function alternarModo() {
     });
     estado.atual = dados;
     atualizarPillModo();
+    renderizarFaixaAviso();
     toast(`${NOMES_MODO[proximo]} ativo nesta conversa. Vale para as próximas mensagens.`, 'ok');
   } catch (erro) {
     if (estado.autenticado) toast(erro.message || 'Não consegui trocar o modo agora.', 'erro');
@@ -257,6 +258,16 @@ function textoModelo() {
   const l = estado.llm;
   if (!l) return 'DeepHat';
   if (l.modoSimulado) return 'Modo demonstração (sem modelo real)';
+  const local = l.localPc || {};
+  if (l.presetAtivo?.localPc) {
+    if (!local.online) return 'DeepHat-V1-7B · PC offline';
+    if (['baixando', 'preparando'].includes(local.estado)) {
+      return `DeepHat-V1-7B · preparando no PC${local.progresso ? ` ${local.progresso}%` : ''}`;
+    }
+    if (local.estado === 'carregando') return 'DeepHat-V1-7B · carregando no PC';
+    if (local.estado === 'erro') return 'DeepHat-V1-7B · erro no PC';
+    return 'DeepHat-V1-7B · PC ligado';
+  }
   if (!l.configurado) return `${l.provedorNome || 'Modelo'} · sem chave configurada`;
   return `${l.provedorNome} · ${l.modelo}`;
 }
@@ -411,12 +422,128 @@ async function atualizarStatus() {
   }
 }
 
+function mostrarFaixaAviso(texto = '', tipo = '', acao = null) {
+  if (!el.faixaAviso) return;
+  el.faixaAviso.replaceChildren();
+  if (!texto) {
+    el.faixaAviso.hidden = true;
+    return;
+  }
+  el.faixaAviso.className = `faixa-aviso${tipo ? ` ${tipo}` : ''}`;
+  el.faixaAviso.appendChild(criar('span', 'faixa-texto', texto));
+  if (acao) {
+    const botao = criar('button', 'btn-faixa-acao', acao.rotulo);
+    botao.type = 'button';
+    botao.dataset.faixaAcao = acao.modeloId;
+    el.faixaAviso.appendChild(botao);
+  }
+  el.faixaAviso.hidden = false;
+}
+
+// Botão para voltar ao cérebro da nuvem (Qwen4) quando o modelo local falha
+// ou quando o PC está desligado.
+function acaoUsarQwen() {
+  const l = estado.llm;
+  if (!l || !l.presetAtivo?.localPc) return null;
+  const idLocal = l.presetAtivo.id;
+  const candidatos = [l.padrao, ...(l.presets || []).filter((p) => !p.localPc).map((p) => p.id)];
+  const escolhido = candidatos.find(
+    (id) => id && id !== idLocal && itensModelos().some((item) => item.id === id && item.disponivel !== false),
+  );
+  if (!escolhido) return null;
+  return { rotulo: 'Usar Qwen4 agora', modeloId: escolhido };
+}
+
+function renderizarFaixaAviso() {
+  const l = estado.llm;
+  if (!l) {
+    mostrarFaixaAviso();
+    return;
+  }
+  if (l.modoSimulado) {
+    mostrarFaixaAviso(
+      'Modo demonstração ativo: as respostas são simuladas e não há modelo de IA real conectado. Defina LLM_API_KEY no servidor para conversar de verdade.',
+    );
+    return;
+  }
+  const local = l.localPc || {};
+  if (l.presetAtivo?.localPc) {
+    const acao = acaoUsarQwen();
+    if (!local.online || local.disponivel === false) {
+      mostrarFaixaAviso(
+        'DeepHat-V1-7B: precisa do PC ligado com o agente. Ligue o PC e abra o DeepHat para usar o modelo local, ou continue com o Qwen4 na nuvem.',
+        'erro',
+        acao,
+      );
+    } else if (local.estado === 'erro') {
+      mostrarFaixaAviso(
+        `O DeepHat-V1-7B falhou no PC${local.mensagem ? `: ${local.mensagem}` : ''}. Veja o log do agente ou continue com o Qwen4 na nuvem.`,
+        'erro',
+        acao,
+      );
+    } else if (['baixando', 'preparando'].includes(local.estado)) {
+      mostrarFaixaAviso(
+        `Preparando o DeepHat-V1-7B no PC${local.progresso ? ` (${local.progresso}%)` : ''}: ${local.mensagem || 'baixando o modelo de 4 bits (cerca de 4,7 GB)'}. O download é feito uma vez só. Enquanto isso, o Qwen4 continua disponível na nuvem.`,
+        '',
+        acao,
+      );
+    } else if (local.estado === 'carregando') {
+      mostrarFaixaAviso(
+        'Carregando o DeepHat-V1-7B no PC. O modelo liga só quando chega um pedido e descarrega depois de alguns minutos parado. Enquanto isso, o Qwen4 continua disponível na nuvem.',
+        '',
+        acao,
+      );
+    } else if (!local.baixado && !local.pronto) {
+      mostrarFaixaAviso(
+        'O DeepHat-V1-7B ainda não está baixado no PC. Ao ativar a opção com o agente online, o download (cerca de 4,7 GB) começa uma vez só. O Qwen4 continua disponível na nuvem.',
+        '',
+        acao,
+      );
+    } else if (modoAtual() !== 'normal') {
+      mostrarFaixaAviso(
+        'O DeepHat-V1-7B (PC ligado) só funciona no modo normal (conversa e pesquisa web). Neste modo, o DeepHat usa o Qwen4 na nuvem, com as ferramentas do PC.',
+      );
+    } else {
+      mostrarFaixaAviso(
+        'DeepHat-V1-7B no PC, modo normal: conversa e pesquisa web. Nos modos projeto e executar, o DeepHat usa o Qwen4 na nuvem.',
+      );
+    }
+    return;
+  }
+  if (!l.configurado) {
+    mostrarFaixaAviso(
+      'O modelo de IA ainda não está configurado. Defina LLM_API_KEY (e LLM_MODEL, se precisar) no servidor e reinicie o DeepHat.',
+      'erro',
+    );
+    return;
+  }
+  mostrarFaixaAviso();
+}
+
 function aplicarStatus() {
   const l = estado.llm;
   if (l) {
+    const local = l.localPc || {};
     if (l.modoSimulado) {
       el.pillModelo.className = 'pill demo pill-botao';
       el.pillModeloTexto.textContent = 'Modo demonstração';
+    } else if (l.presetAtivo?.localPc) {
+      if (!local.online || local.disponivel === false) {
+        el.pillModelo.className = 'pill erro pill-botao';
+        el.pillModeloTexto.textContent = 'DeepHat-V1-7B · PC offline';
+      } else if (['baixando', 'preparando'].includes(local.estado)) {
+        el.pillModelo.className = 'pill pill-botao';
+        el.pillModeloTexto.textContent = `DeepHat-V1-7B · preparando${local.progresso ? ` ${local.progresso}%` : ''}`;
+      } else if (local.estado === 'carregando') {
+        el.pillModelo.className = 'pill pill-botao';
+        el.pillModeloTexto.textContent = 'DeepHat-V1-7B · carregando';
+      } else if (local.estado === 'erro') {
+        el.pillModelo.className = 'pill erro pill-botao';
+        el.pillModeloTexto.textContent = 'DeepHat-V1-7B · erro no PC';
+      } else {
+        el.pillModelo.className = 'pill ok pill-botao';
+        el.pillModeloTexto.textContent = 'DeepHat-V1-7B · PC ligado';
+      }
     } else if (!l.configurado) {
       el.pillModelo.className = 'pill erro pill-botao';
       el.pillModeloTexto.textContent = 'Modelo sem chave';
@@ -427,22 +554,7 @@ function aplicarStatus() {
     el.pillModelo.title = `Ver modelos e disponibilidade. Provedor: ${l.provedorNome} | Modelo: ${l.modelo}`;
   }
   renderizarListaModelos();
-
-  if (!l) {
-    el.faixaAviso.hidden = true;
-  } else if (l.modoSimulado) {
-    el.faixaAviso.hidden = false;
-    el.faixaAviso.className = 'faixa-aviso';
-    el.faixaAviso.textContent =
-      'Modo demonstração ativo: as respostas são simuladas e não há modelo de IA real conectado. Defina LLM_API_KEY no servidor para conversar de verdade.';
-  } else if (!l.configurado) {
-    el.faixaAviso.hidden = false;
-    el.faixaAviso.className = 'faixa-aviso erro';
-    el.faixaAviso.textContent =
-      'O modelo de IA ainda não está configurado. Defina LLM_API_KEY (e LLM_MODEL, se precisar) no servidor e reinicie o DeepHat.';
-  } else {
-    el.faixaAviso.hidden = true;
-  }
+  renderizarFaixaAviso();
 
   const ag = estado.agente || { online: false, agentes: [] };
   const online = Boolean(ag.online);
@@ -529,13 +641,20 @@ function renderizarListaModelos() {
 
     const topo = criar('span', 'modelo-topo');
     topo.appendChild(criar('strong', 'modelo-nome', item.nome));
-    const rotulo = item.ativo ? 'Em uso' : indisponivel ? 'Indisponível' : 'Disponível';
+    const rotulo = item.ativo
+      ? indisponivel
+        ? 'Em uso · PC offline'
+        : 'Em uso'
+      : indisponivel
+        ? 'Indisponível'
+        : 'Disponível';
     topo.appendChild(
       criar('span', `modelo-tag${item.ativo ? ' ativo' : ''}${indisponivel ? ' indisponivel' : ''}`, rotulo),
     );
     botao.appendChild(topo);
 
     if (item.motivo) botao.appendChild(criar('span', 'modelo-motivo', item.motivo));
+    if (item.aviso) botao.appendChild(criar('span', 'modelo-aviso', item.aviso));
     if (item.descricao) botao.appendChild(criar('span', 'modelo-descricao', item.descricao));
     if (Array.isArray(item.requisitos) && item.requisitos.length) {
       botao.appendChild(
@@ -722,6 +841,7 @@ function mostrarTelaChat() {
   el.tituloConversa.textContent = estado.atual?.conversa?.titulo || 'DeepHat';
   el.subtituloModelo.textContent = textoModelo();
   atualizarPillModo();
+  renderizarFaixaAviso();
   renderMensagens();
   atualizarComposer();
 }
@@ -1460,6 +1580,13 @@ el.listaMemorias.addEventListener('click', (evento) => {
 el.formMemoria.addEventListener('submit', adicionarMemoria);
 
 el.pillModo.addEventListener('click', alternarModo);
+
+el.faixaAviso?.addEventListener('click', (evento) => {
+  const alvo = evento.target instanceof Element ? evento.target.closest('[data-faixa-acao]') : null;
+  if (!alvo) return;
+  const id = alvo.dataset.faixaAcao;
+  if (id) escolherModelo(id);
+});
 
 el.pillModelo.addEventListener('click', (evento) => {
   evento.stopPropagation();

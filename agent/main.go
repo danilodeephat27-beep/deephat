@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-const versaoAgente = "1.2.0"
+const versaoAgente = "1.3.0"
 
 const (
 	intervaloMinimoReconexao = 1 * time.Second
@@ -44,6 +44,9 @@ type Config struct {
 	TempoLimiteComandoSegundos    int    `json:"tempoLimiteComandoSegundos,omitempty"`
 	TempoLimiteInstalacaoSegundos int    `json:"tempoLimiteInstalacaoSegundos,omitempty"`
 	LimiteSaidaBytes              int    `json:"limiteSaidaBytes,omitempty"`
+	ModeloLocalPasta              string `json:"modeloLocalPasta,omitempty"`
+	ModeloLocalIdleMinutos        int    `json:"modeloLocalIdleMinutos,omitempty"`
+	ModeloLocalContexto           int    `json:"modeloLocalContexto,omitempty"`
 }
 
 type Comando struct {
@@ -54,19 +57,21 @@ type Comando struct {
 }
 
 type Resultado struct {
-	AgentID string `json:"agentId"`
-	ID      string `json:"id"`
-	OK      bool   `json:"ok"`
-	Saida   string `json:"saida"`
-	Erro    string `json:"erro"`
+	AgentID     string             `json:"agentId"`
+	ID          string             `json:"id"`
+	OK          bool               `json:"ok"`
+	Saida       string             `json:"saida"`
+	Erro        string             `json:"erro"`
+	ModeloLocal *StatusLocalModelo `json:"modeloLocal,omitempty"`
 }
 
 type dadosPoll struct {
-	AgentID   string `json:"agentId"`
-	Hostname  string `json:"hostname"`
-	Workspace string `json:"workspace"`
-	Versao    string `json:"versao"`
-	SO        string `json:"so"`
+	AgentID     string             `json:"agentId"`
+	Hostname    string             `json:"hostname"`
+	Workspace   string             `json:"workspace"`
+	Versao      string             `json:"versao"`
+	SO          string             `json:"so"`
+	ModeloLocal *StatusLocalModelo `json:"modeloLocal,omitempty"`
 }
 
 func main() {
@@ -115,7 +120,12 @@ func main() {
 		logger.Printf("ERRO ao preparar a pasta de trabalho: %v", err)
 		return
 	}
+	// O DeepHat-V1-7B local só liga quando chega um pedido chat_local e
+	// descarrega quando ocioso. Encerra o servidor local junto com o agente.
+	executor.local = novoGerenciadorLocal(cfg, logger)
+	defer executor.local.parar()
 	executarLoop(ctx, cfg, executor, logger)
+	avisarDesconexao(cfg)
 	logger.Printf("DeepHat encerrado.")
 }
 
@@ -329,6 +339,18 @@ func executarLoop(ctx context.Context, cfg *Config, executor *Executor, logger *
 	// pedido de cancelamento (tipo "cancelar").
 	executando := map[string]context.CancelFunc{}
 	concluidos := make(chan string, 32)
+	// Quando o estado do modelo local muda (baixou um pedaço, carregou,
+	// descarregou por ociosidade), o poll atual é cancelado para o site
+	// receber o status novo na hora, sem esperar o long-poll vencer.
+	acordarStatus := make(chan struct{}, 1)
+	if executor.local != nil {
+		executor.local.definirNotificador(func() {
+			select {
+			case acordarStatus <- struct{}{}:
+			default:
+			}
+		})
+	}
 	cancelarTudo := func() {
 		for id, cancelar := range executando {
 			cancelar()
@@ -346,11 +368,28 @@ func executarLoop(ctx context.Context, cfg *Config, executor *Executor, logger *
 			cancelarTudo()
 			return
 		}
-		comando, err := fazerPoll(ctx, cliente, cfg, executor.workspace)
+		ctxPoll, cancelarPoll := context.WithCancel(ctx)
+		listo := make(chan struct{})
+		go func() {
+			defer close(listo)
+			select {
+			case <-acordarStatus:
+				cancelarPoll()
+			case <-ctxPoll.Done():
+			}
+		}()
+		comando, err := fazerPoll(ctxPoll, cliente, cfg, executor)
+		cancelarPoll()
+		<-listo
 		if err != nil {
 			if ctx.Err() != nil {
 				cancelarTudo()
 				return
+			}
+			if errors.Is(err, context.Canceled) {
+				// Só o aviso de mudança de status local cancelou este poll:
+				// manda o poll novo imediatamente, sem marcar desconexão.
+				continue
 			}
 			if conectado {
 				logger.Printf("Desconectado do servidor: %v", err)
@@ -412,6 +451,12 @@ func executarComandoEmSegundoPlano(ctx context.Context, ctxComando context.Conte
 	resultado := executarComando(ctxComando, executor, comando)
 	resultado.AgentID = cfg.AgentID
 	resultado.ID = comando.ID
+	// Leva junto o estado atualizado do DeepHat-V1-7B para o site não ficar
+	// esperando o próximo poll para sair de "carregando".
+	if executor.local != nil {
+		s := executor.local.statusAtual()
+		resultado.ModeloLocal = &s
+	}
 	if resultado.OK {
 		logger.Printf("Comando %s concluído | ferramenta=%s | duração=%s", comando.ID, comando.Ferramenta, time.Since(inicio).Round(time.Millisecond))
 	} else {
@@ -426,17 +471,23 @@ func executarComandoEmSegundoPlano(ctx context.Context, ctxComando context.Conte
 	}
 }
 
-func fazerPoll(ctx context.Context, cliente *http.Client, cfg *Config, workspace string) (*Comando, error) {
+func fazerPoll(ctx context.Context, cliente *http.Client, cfg *Config, executor *Executor) (*Comando, error) {
 	hostname, _ := os.Hostname()
 	if cfg.Nome != "" {
 		hostname = cfg.Nome
 	}
+	var modeloLocal *StatusLocalModelo
+	if executor.local != nil {
+		s := executor.local.statusAtual()
+		modeloLocal = &s
+	}
 	corpo, err := json.Marshal(dadosPoll{
-		AgentID:   cfg.AgentID,
-		Hostname:  hostname,
-		Workspace: workspace,
-		Versao:    versaoAgente,
-		SO:        runtime.GOOS + "/" + runtime.GOARCH,
+		AgentID:     cfg.AgentID,
+		Hostname:    hostname,
+		Workspace:   executor.workspace,
+		Versao:      versaoAgente,
+		SO:          runtime.GOOS + "/" + runtime.GOARCH,
+		ModeloLocal: modeloLocal,
 	})
 	if err != nil {
 		return nil, err
@@ -529,4 +580,23 @@ func definirCabecalhos(req *http.Request, token string) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("User-Agent", "DeepHatAgent-Agente/"+versaoAgente)
 	req.Header.Set("Accept", "application/json")
+}
+
+// avisarDesconexao tenta marcar o agente como offline no servidor na saída
+// normal, para o site mostrar "Agente offline" na hora.
+func avisarDesconexao(cfg *Config) {
+	ctx, cancelar := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelar()
+	corpo, _ := json.Marshal(map[string]string{"agentId": cfg.AgentID})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.ServidorURL+"/api/agente/desconectar", bytes.NewReader(corpo))
+	if err != nil {
+		return
+	}
+	definirCabecalhos(req, cfg.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 16<<10))
+	resp.Body.Close()
 }

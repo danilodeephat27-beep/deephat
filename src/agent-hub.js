@@ -35,6 +35,26 @@ function textoCurto(valor, max = 160) {
   return typeof valor === 'string' ? valor.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '';
 }
 
+// Estado do DeepHat-V1-7B que o agente informa em cada poll (download e
+// servidor local no PC). O servidor só repassa os campos conhecidos.
+function normalizarModeloLocal(info) {
+  if (!info || typeof info !== 'object' || Array.isArray(info)) return null;
+  const numero = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
+  const totalBytes = numero(info.totalBytes);
+  return {
+    estado: textoCurto(info.estado, 32) || 'nao_iniciado',
+    pronto: info.pronto === true,
+    baixado: info.baixado === true,
+    modelo: textoCurto(info.modelo, 80) || 'DeepHat-V1-7B',
+    mensagem: textoCurto(info.mensagem, 240),
+    progresso: Math.min(100, numero(info.progresso)),
+    baixadoBytes: numero(info.baixadoBytes),
+    totalBytes,
+    porta: numero(info.porta),
+    atualizadoEm: Date.now(),
+  };
+}
+
 /**
  * Hub de agentes: o agente no PC faz long-poll em /api/agente/poll.
  * O servidor enfileira comandos e resolve a promessa quando o resultado chega.
@@ -63,6 +83,7 @@ export function criarHubAgentes({ limiteSaida = LIMITE_SAIDA_PADRAO } = {}) {
         connectedAt: Date.now(),
         emAndamento: null,
         pollToken: null,
+        local: null,
       };
       agentes.set(agentId, a);
     }
@@ -72,6 +93,8 @@ export function criarHubAgentes({ limiteSaida = LIMITE_SAIDA_PADRAO } = {}) {
       if (info.workspace) a.workspace = textoCurto(info.workspace, 300);
       if (info.versao) a.versao = textoCurto(info.versao, 40);
       if (info.so) a.so = textoCurto(info.so, 80);
+      const local = normalizarModeloLocal(info.modeloLocal);
+      if (local) a.local = local;
     }
     return a;
   }
@@ -191,7 +214,11 @@ export function criarHubAgentes({ limiteSaida = LIMITE_SAIDA_PADRAO } = {}) {
   function receberResultado(agentId, corpo = {}) {
     if (!agenteIdValido(agentId)) return false;
     const existente = agentes.get(agentId);
-    if (existente) existente.lastSeen = Date.now();
+    if (existente) {
+      existente.lastSeen = Date.now();
+      const local = normalizarModeloLocal(corpo.modeloLocal);
+      if (local) existente.local = local;
+    }
     const id = typeof corpo?.id === 'string' ? corpo.id : '';
     if (existente && existente.emAndamento?.id === id) existente.emAndamento = null;
     const comando = comandos.get(id);
@@ -237,6 +264,18 @@ export function criarHubAgentes({ limiteSaida = LIMITE_SAIDA_PADRAO } = {}) {
     return cancelados;
   }
 
+  // O agente avisa ao encerrar (PC desligando) e some do status na hora,
+  // sem esperar a janela de 55 segundos do long-poll.
+  function desconectar(agentId) {
+    if (!agenteIdValido(agentId)) return false;
+    const a = agentes.get(agentId);
+    if (!a) return false;
+    // Libera o long-poll pendente na hora (o timer não fica vivo até 25 s).
+    a.pollToken = null;
+    acordar(a);
+    return agentes.delete(agentId);
+  }
+
   function status() {
     const agora = Date.now();
     const agentesLista = [...agentes.values()]
@@ -249,14 +288,29 @@ export function criarHubAgentes({ limiteSaida = LIMITE_SAIDA_PADRAO } = {}) {
         online: agora - a.lastSeen <= JANELA_ONLINE_MS,
         ultimoContatoEm: a.lastSeen,
         emAndamento: a.emAndamento ? { ...a.emAndamento } : null,
+        modeloLocal: a.local ? { ...a.local } : null,
       }))
       .sort((x, y) => y.ultimoContatoEm - x.ultimoContatoEm);
     const online = agentesLista.filter((a) => a.online);
+    const comLocal = online.map((a) => a.modeloLocal).filter(Boolean);
+    const local = comLocal.find((m) => m.pronto) || comLocal[0] || null;
     return {
       online: online.length > 0,
       quantidade: online.length,
       comandosEmAndamento: online.filter((a) => a.emAndamento).length,
       agentes: agentesLista.slice(0, 10),
+      local: {
+        online: online.length > 0,
+        pronto: Boolean(local?.pronto),
+        baixado: Boolean(local?.baixado),
+        estado: local?.estado || (online.length ? 'nao_iniciado' : 'offline'),
+        motivo: online.length ? '' : 'precisa do PC ligado com o agente',
+        mensagem: local?.mensagem || '',
+        modelo: local?.modelo || 'DeepHat-V1-7B',
+        progresso: local?.progresso ?? 0,
+        baixadoBytes: local?.baixadoBytes ?? 0,
+        totalBytes: local?.totalBytes ?? 0,
+      },
     };
   }
 
@@ -269,5 +323,5 @@ export function criarHubAgentes({ limiteSaida = LIMITE_SAIDA_PADRAO } = {}) {
     }
   }
 
-  return { poll, enviarComando, receberResultado, cancelarComandos, estaOnline, status, parar };
+  return { poll, enviarComando, receberResultado, cancelarComandos, desconectar, estaOnline, status, parar };
 }

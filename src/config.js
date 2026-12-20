@@ -35,6 +35,11 @@ export const PROVEDORES = {
 };
 
 export const PRESET_QWEN = 'qwen-3.8-27b-uncensored';
+// Segundo cérebro do site: o DeepHat-V1-7B verdadeiro roda no PC do Danilo,
+// pelo agente, e só funciona com o PC ligado. O Qwen na nuvem continua padrão.
+export const PRESET_DEEPHAT_LOCAL = 'deephat-v1-7b-pc';
+export const ROTULO_DEEPHAT_LOCAL = 'DeepHat-V1-7B (PC ligado)';
+export const MOTIVO_PC_OFFLINE = 'precisa do PC ligado com o agente';
 // Modelo extra da Inferway na cadeia de fallback (mesma LLM_BASE_URL e
 // LLM_API_KEY do custom, com cota própria). ID interno diferente do preset.
 export const MODELO_INFERWAY_QWEN38 = 'inferway/qwen3.8-27b-uncensored';
@@ -99,6 +104,16 @@ export const PRESETS_MODELO = [
     descricao:
       'Ajuste da comunidade (abliterated) do Qwen3.8-27B, publicado no Hugging Face por orcarouter, JonathanColetti, heabsy e outros. Use por API em um provedor compatível com OpenAI que ofereça o modelo; as recusas são reduzidas, não eliminadas.',
   },
+  {
+    id: PRESET_DEEPHAT_LOCAL,
+    nome: ROTULO_DEEPHAT_LOCAL,
+    provedor: null,
+    localPc: true,
+    requerProvedorProprio: true,
+    api: { formato: 'local-pc', baseUrl: '', modelo: 'DeepHat-V1-7B' },
+    descricao:
+      'O DeepHat-V1-7B verdadeiro roda no seu PC e só funciona com o PC ligado e o agente online. No modo normal, conversa e pesquisa na web. Nos modos projeto e executar, o DeepHat usa o modelo da nuvem (Qwen).',
+  },
 ];
 
 export function modeloPareceQwenUncensored(modelo) {
@@ -113,6 +128,9 @@ function qwenDisponivelNoAmbiente(llm) {
 }
 
 function avaliarPreset(preset, llm) {
+  if (preset.localPc) {
+    return { disponivel: false, motivo: MOTIVO_PC_OFFLINE };
+  }
   if (preset.id === PRESET_QWEN) {
     if (qwenDisponivelNoAmbiente(llm)) return { disponivel: true, motivo: '' };
     if (llm.provedor !== 'custom') return { disponivel: false, motivo: MOTIVO_MODELO_INDISPONIVEL };
@@ -168,9 +186,21 @@ function presetPadrao(llm) {
   };
 }
 
-function determinarPresetAtivo(llm, selecionadoId = '') {
+function determinarPresetAtivo(llm, selecionadoId = '', contextoLocal = null) {
   const padrao = presetPadrao(llm);
   const escolhido = String(selecionadoId || '').trim();
+  if (escolhido === PRESET_DEEPHAT_LOCAL) {
+    const local = contextoLocal && typeof contextoLocal === 'object' ? contextoLocal : {};
+    const disponivel = Boolean(local.disponivel);
+    return {
+      id: PRESET_DEEPHAT_LOCAL,
+      nome: ROTULO_DEEPHAT_LOCAL,
+      disponivel,
+      motivo: disponivel ? '' : local.motivo || MOTIVO_PC_OFFLINE,
+      selecionado: true,
+      localPc: true,
+    };
+  }
   if (escolhido && escolhido !== padrao.id) {
     const preset = PRESETS_MODELO.find((p) => p.id === escolhido);
     if (preset && avaliarPreset(preset, llm).disponivel) {
@@ -263,6 +293,15 @@ export function carregarConfig(env = process.env) {
     tempoAgenteMs: inteiroEnv(env.AGENT_TIMEOUT_MS, 135_000, { min: 1000, max: 3_600_000 }),
     tempoInstalacaoMs: Math.max(60_000, Number(env.AGENT_INSTALL_TIMEOUT_MS || 300_000)),
     agenteSaidaMaxChars: inteiroEnv(env.AGENT_OUTPUT_MAX_CHARS, 60_000, { min: 1000, max: 1_000_000 }),
+    // Segundo cérebro: DeepHat-V1-7B no PC, pelo canal do agente. O PC precisa
+    // estar ligado; o prazo maior cobre carregar o modelo na primeira vez.
+    deephatLocal: {
+      timeoutMs: inteiroEnv(env.AGENT_LOCAL_TIMEOUT_MS, 180_000, { min: 5000, max: 900_000 }),
+      prepTimeoutMs: inteiroEnv(env.AGENT_LOCAL_PREP_TIMEOUT_MS, 30_000, { min: 1000, max: 120_000 }),
+      contextoMaxChars: inteiroEnv(env.LOCAL_CONTEXT_MAX_CHARS, 9000, { min: 2000, max: 60_000 }),
+      historicoLimite: inteiroEnv(env.LOCAL_HISTORY_LIMIT, 8, { min: 2, max: 50 }),
+      maxTokens: inteiroEnv(env.LOCAL_MAX_TOKENS, 768, { min: 64, max: 4096 }),
+    },
     // Anexos do chat (PDF, imagem, vídeo, texto, Word .docx e Excel .xlsx).
     anexosMaxArquivoBytes: inteiroEnv(env.ATTACH_MAX_FILE_MB, 10, { min: 1, max: 50 }) * 1024 * 1024,
     anexosMaxTotalBytes: inteiroEnv(env.ATTACH_MAX_TOTAL_MB, 20, { min: 1, max: 100 }) * 1024 * 1024,
@@ -436,11 +475,48 @@ export function carregarConfig(env = process.env) {
   return config;
 }
 
-export function infoPublicaLLM(config, selecionadoId = '') {
+export function infoPublicaLLM(config, selecionadoId = '', contextoLocal = null) {
   const llm = config.llm;
   const padrao = presetPadrao(llm);
-  const presetAtivo = determinarPresetAtivo(llm, selecionadoId);
+  const presetAtivo = determinarPresetAtivo(llm, selecionadoId, contextoLocal);
+  const local = contextoLocal && typeof contextoLocal === 'object' ? contextoLocal : {};
+  const localOnline = !llm.modoSimulado && Boolean(local.disponivel ?? local.online);
+  const localPc = {
+    ativo: presetAtivo.localPc === true,
+    disponivel: localOnline,
+    online: Boolean(local.online ?? localOnline),
+    pronto: Boolean(local.pronto),
+    baixado: Boolean(local.baixado),
+    estado: local.estado || (localOnline ? 'nao_iniciado' : 'offline'),
+    motivo: localOnline ? '' : local.motivo || MOTIVO_PC_OFFLINE,
+    mensagem: local.mensagem || '',
+    progresso: Number.isFinite(Number(local.progresso)) ? Math.max(0, Math.min(100, Math.round(Number(local.progresso)))) : 0,
+    baixadoBytes: Math.max(0, Number(local.baixadoBytes) || 0),
+    totalBytes: Math.max(0, Number(local.totalBytes) || 0),
+    modelo: local.modelo || 'DeepHat-V1-7B',
+  };
   const presets = PRESETS_MODELO.map((preset) => {
+    if (preset.localPc) {
+      const aviso = localOnline
+        ? localPc.estado === 'baixando' || localPc.estado === 'preparando' || localPc.estado === 'carregando'
+          ? localPc.mensagem || 'o modelo está sendo preparado no PC'
+          : !localPc.pronto && !localPc.baixado
+            ? 'o modelo será baixado no PC (cerca de 4,7 GB) ao ativar'
+            : ''
+        : '';
+      return {
+        id: preset.id,
+        nome: preset.nome,
+        api: preset.api.formato,
+        descricao: preset.descricao,
+        disponivel: localOnline,
+        motivo: localOnline ? '' : localPc.motivo || MOTIVO_PC_OFFLINE,
+        aviso,
+        ativo: presetAtivo.id === preset.id,
+        padrao: false,
+        localPc: true,
+      };
+    }
     const avaliacao = avaliarPreset(preset, llm);
     return {
       id: preset.id,
@@ -461,7 +537,13 @@ export function infoPublicaLLM(config, selecionadoId = '') {
   let modelo = llm.modelo;
   let configurado = llm.configurado;
   if (!llm.modoSimulado) {
-    if (presetAtivo.id === 'groq-gpt-oss-120b') {
+    if (presetAtivo.id === PRESET_DEEPHAT_LOCAL) {
+      provedor = 'deephat-local';
+      provedorNome = 'DeepHat local';
+      modelo = 'DeepHat-V1-7B';
+      // Mesmo com a nuvem sem chave, deixa enviar para receber o aviso amigável.
+      configurado = true;
+    } else if (presetAtivo.id === 'groq-gpt-oss-120b') {
       provedor = 'groq';
       provedorNome = PROVEDORES.groq.nome;
       modelo = llm.groq.modelo;
@@ -482,6 +564,7 @@ export function infoPublicaLLM(config, selecionadoId = '') {
     modoSimulado: llm.modoSimulado,
     presetAtivo,
     presets,
+    localPc,
     selecionado: Boolean(presetAtivo.selecionado),
     padrao: padrao.id,
     gastoMaxUsd: llm.gastoMaxUsd ?? 0,

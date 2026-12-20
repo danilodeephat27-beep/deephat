@@ -192,16 +192,23 @@ export async function agenteOnline(cliente) {
   return r.status === 200 && r.dados?.agente?.online === true;
 }
 
-export function iniciarAgenteSimulado(base, token = TOKEN_AGENTE_TESTE, { agentId = 'agente-teste', hostname = 'PC-TESTE', onCommand } = {}) {
+export function iniciarAgenteSimulado(
+  base,
+  token = TOKEN_AGENTE_TESTE,
+  { agentId = 'agente-teste', hostname = 'PC-TESTE', onCommand, modeloLocal = null } = {},
+) {
   let parado = false;
+  let modeloLocalAtual = modeloLocal;
   const comandos = [];
   const controle = new AbortController();
+  let pollAtual = null;
   const cabecalhos = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
   const executar = onCommand || (async () => ({ ok: true, saida: 'ok simulado' }));
 
   const laco = (async () => {
     while (!parado) {
       try {
+        pollAtual = new AbortController();
         const resp = await fetch(`${base}/api/agente/poll`, {
           method: 'POST',
           headers: cabecalhos,
@@ -211,8 +218,9 @@ export function iniciarAgenteSimulado(base, token = TOKEN_AGENTE_TESTE, { agentI
             workspace: 'C:\\DeepHatAgentWorkspace',
             versao: 'teste',
             so: 'windows',
+            ...(modeloLocalAtual ? { modeloLocal: modeloLocalAtual } : {}),
           }),
-          signal: controle.signal,
+          signal: AbortSignal.any([controle.signal, pollAtual.signal]),
         });
         if (parado) break;
         const dados = await resp.json();
@@ -246,10 +254,22 @@ export function iniciarAgenteSimulado(base, token = TOKEN_AGENTE_TESTE, { agentI
 
   return {
     comandos,
-    async parar() {
+    definirModeloLocal(status) {
+      modeloLocalAtual = status;
+      // Interrompe o long-poll atual para o próximo poll já levar o status novo.
+      pollAtual?.abort();
+    },
+    async parar({ avisarServidor = false } = {}) {
       parado = true;
       controle.abort();
       await laco.catch(() => {});
+      if (avisarServidor) {
+        await fetch(`${base}/api/agente/desconectar`, {
+          method: 'POST',
+          headers: cabecalhos,
+          body: JSON.stringify({ agentId }),
+        }).catch(() => {});
+      }
     },
   };
 }

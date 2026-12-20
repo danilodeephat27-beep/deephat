@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APP_NAME, APP_VERSION } from './config.js';
+import { APP_NAME, APP_VERSION, PRESET_DEEPHAT_LOCAL } from './config.js';
 import { abrirBanco } from './db.js';
 import { criarLLM, LLMError } from './llm.js';
 import { executarBackupCodeberg, iniciarBackupAutomaticoInicial } from './codeberg.js';
@@ -160,6 +160,49 @@ export async function criarServidor(config, { logger = console } = {}) {
   const hub = criarHubAgentes({ limiteSaida: config.agenteSaidaMaxChars });
   const motor = criarMotorChat({ config, store, llm, hub, logger });
   const tentativasLogin = new Map();
+  let ultimoPreparoLocalEm = 0;
+
+  // Contexto do segundo cérebro (DeepHat-V1-7B no PC) para o seletor e o chat.
+  function contextoLocalDoHub() {
+    const local = hub.status().local || {};
+    const online = Boolean(local.online);
+    return {
+      disponivel: online,
+      online,
+      pronto: Boolean(local.pronto),
+      baixado: Boolean(local.baixado),
+      estado: local.estado || (online ? 'nao_iniciado' : 'offline'),
+      motivo: online ? '' : local.motivo || 'precisa do PC ligado com o agente',
+      mensagem: local.mensagem || '',
+      progresso: local.progresso ?? 0,
+      baixadoBytes: local.baixadoBytes ?? 0,
+      totalBytes: local.totalBytes ?? 0,
+      modelo: local.modelo || 'DeepHat-V1-7B',
+    };
+  }
+
+  // Pede ao agente para baixar/preparar o DeepHat-V1-7B no PC (uma vez).
+  // O download roda em segundo plano no agente; o progresso chega pelo poll.
+  function pedirPreparoModeloLocal({ forcar = false } = {}) {
+    const local = hub.status().local || {};
+    if (!local.online) return false;
+    const emCurso = ['baixando', 'preparando', 'carregando', 'pronto', 'baixado', 'ocioso'];
+    if (!forcar && (emCurso.includes(local.estado) || local.baixado || local.pronto)) return false;
+    const agora = Date.now();
+    if (agora - ultimoPreparoLocalEm < 8000) return false;
+    ultimoPreparoLocalEm = agora;
+    hub
+      .enviarComando('preparar_modelo_local', {}, { timeoutMs: config.deephatLocal.prepTimeoutMs })
+      .then((resultado) => {
+        if (resultado?.ok !== true) {
+          logger.warn?.(`[local] agente recusou preparar o DeepHat-V1-7B: ${resultado?.erro || 'sem detalhe'}`);
+        }
+      })
+      .catch((erro) => {
+        logger.warn?.(`[local] falha ao pedir preparo do DeepHat-V1-7B: ${erro?.message || erro}`);
+      });
+    return true;
+  }
 
   function obterIp(req) {
     if (config.trustProxy) {
@@ -240,8 +283,9 @@ export async function criarServidor(config, { logger = console } = {}) {
       autenticado: true,
       app: APP_NAME,
       versao: APP_VERSION,
-      llm: await llm.infoAtual(),
+      llm: await llm.infoAtual(contextoLocalDoHub()),
       agente: hub.status(),
+      deephatLocal: contextoLocalDoHub(),
       memoriaQuantidade: memorias.length,
       banco: store.backend,
       openviking: { configurado: Boolean(config.openViking.url) },
@@ -423,6 +467,7 @@ export async function criarServidor(config, { logger = console } = {}) {
         workspace: corpo.workspace,
         versao: corpo.versao,
         so: corpo.so,
+        modeloLocal: corpo.modeloLocal,
       });
       return responderJson(res, 200, item || { tipo: 'ping' });
     }
@@ -432,6 +477,13 @@ export async function criarServidor(config, { logger = console } = {}) {
       const corpo = await lerCorpoJson(req, LIMITE_CORPO_AGENTE);
       const aceito = hub.receberResultado(corpo.agentId, corpo);
       return responderJson(res, 200, { ok: true, aceito });
+    }
+
+    if (metodo === 'POST' && rota === '/api/agente/desconectar') {
+      await exigirTokenAgente(req);
+      const corpo = await lerCorpoJson(req, 20_000);
+      const desconectado = hub.desconectar(corpo.agentId);
+      return responderJson(res, 200, { ok: true, desconectado });
     }
 
     // ------------------------------------------------------- exigem login
@@ -459,7 +511,12 @@ export async function criarServidor(config, { logger = console } = {}) {
 
     if (metodo === 'POST' && rota === '/api/modelo') {
       const corpo = await lerCorpoJson(req, 20_000);
-      const info = await llm.definirModelo(corpo.id);
+      const contextoLocal = contextoLocalDoHub();
+      const info = await llm.definirModelo(corpo.id, { local: contextoLocal });
+      if (info.presetAtivo?.id === PRESET_DEEPHAT_LOCAL) {
+        // Ativar a opção com o agente online dispara o download no PC, uma vez.
+        pedirPreparoModeloLocal();
+      }
       return responderJson(res, 200, { ok: true, llm: info });
     }
 

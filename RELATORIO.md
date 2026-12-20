@@ -1,5 +1,40 @@
 # Relatório — DeepHat
 
+## Peça 9 — Dois cérebros: Qwen4 na nuvem e DeepHat-V1-7B no PC
+
+### O que foi feito
+
+- **Site/servidor**: novo preset `deephat-v1-7b-pc` ("DeepHat-V1-7B (PC ligado)") como segunda opção; o padrão continua o Qwen4. A opção fica desativada quando o agente está offline, com o motivo "precisa do PC ligado com o agente". Com o agente online, selecionar a opção salva a escolha em `ajustes.modelo_preset` e dispara `preparar_modelo_local` (download em segundo plano). O status do modelo local chega pelo poll e pelo resultado dos comandos (`modeloLocal`), e o agente avisa a saída normal em `POST /api/agente/desconectar`.
+- **Chat**: no modo normal com o modelo local, a conversa vai por `chat_local` até o agente; só `pesquisar_web` é permitida (as ferramentas de PC ficam bloqueadas). Histórico e prompt usam limites menores (`LOCAL_HISTORY_LIMIT`, `LOCAL_CONTEXT_MAX_CHARS`, `LOCAL_MAX_TOKENS`). Se o PC estiver offline, o download não terminou ou o llama-server falhar, a resposta é HTTP 200 com aviso amigável e oferta do Qwen4; o botão **Usar Qwen4 agora** troca para o modelo da nuvem. Nos modos **projeto** e **executar**, o pedido usa o Qwen4 e a resposta começa com o aviso de que o modelo local só funciona no modo normal.
+- **Interface**: seletor com a opção local (motivo quando desativada), pílula/subtítulo com estado (PC offline, preparando/baixando, carregando, pronto, erro) e faixa de aviso com o botão "Usar Qwen4 agora"; o banner é atualizado ao trocar de modo ou de conversa.
+- **Agente Go 1.3.0** (`agent/modelo_local.go`): baixa uma vez o `llama-server.exe` do llama.cpp (GitHub releases, Windows x64, ~30 MB) e o GGUF `deephat-v1-7b-Q4_K_M.gguf` (~4,68 GB, `KikoCis/DeepHat-V1-7B-GGUF`), com `.part` e retomada por `Range`; guarda em `%LOCALAPPDATA%\DeepHatAgent\modelos`; carrega o modelo no primeiro pedido (`llama-server` em `127.0.0.1`, porta livre, `-c 8192`, `--parallel 1`, `--jinja`); descarrega após 10 min ocioso; repassa progresso e status ao site na hora; encerra o processo ao sair. O llama-server só escuta em localhost.
+- **Testes**: `tests/modelo-local.test.js` (3 testes novos), `agent/modelo_local_test.go` (download com retomada, escolha de asset/zip, filtro de ferramentas, carregar/descarregar/recarregar e ociosidade com processo falso) e `tests/e2e-modelo-local.mjs` (agente Linux real + servidor DeepHat real + llama-server falso compatível com OpenAI).
+- **Binários**: `agent/DeepHatAgent.exe`, `agent/bin/deephat-linux` e `dist/DeepHatAgent-windows.zip` recompilados na versão 1.3.0; `LEIA-ME.txt`, `.env.example` e README (seção 18) atualizados.
+- **Deploy**: push no `main` do GitHub e deploy no Render (serviço `srv-dcjkdls0916s73b543vg`); o site fica em https://deephat.onrender.com. Nenhuma chave nova é necessária no Render para a peça 9 (as variáveis `AGENT_LOCAL_*` e `LOCAL_*` são opcionais).
+
+### O que foi testado aqui
+
+- `npm test`: **147 testes, 147 passaram, 0 falharam** (144 antigos + 3 novos de `modelo-local`). Os novos cobrem: dois cérebros (Qwen4 padrão, opção local desativada sem agente, ativação com agente simulado online, chat local pelo relay `chat_local`, volta para o Qwen4), erro local amigável com oferta do Qwen4, bloqueio de ferramentas de PC no local e config/preset.
+- Testes Go (`go vet ./...` e `go test -count=1 ./...`): todos passaram, incluindo download com `.part`/retomada, escolha do asset e extração do zip do llama.cpp, filtro de ferramentas e carregar/descarregar/recarregar com timeout de ociosidade.
+- Ponta a ponta (`node tests/e2e-modelo-local.mjs`) com o **agente Linux real** (binário 1.3.0), servidor DeepHat real e llama-server falso: agente online e opção local ativa; chat local respondeu pelo PC com só `pesquisar_web` nas ferramentas e sem chamar a nuvem; status foi para `pronto` e depois `ocioso` ao descarregar; novo pedido recarregou e respondeu; SIGTERM avisou o servidor e a opção local voltou a ficar desativada. Saída: `E2E_MODELO_LOCAL_OK`.
+- `go vet`, build dos binários Windows/Linux e `node --check` passaram; o zip contém o executável e os instaladores.
+- Verificação no site publicado (deploy da peça 9): `/api/health` ok, `/api/estado` com Qwen4 ativo e a opção local desativada com o motivo de PC offline (o PC do Danilo estava desligado).
+
+### O que NÃO foi testado aqui
+
+- O **DeepHat-V1-7B real** (GGUF de 4,68 GB) não foi baixado nem executado: esta máquina não tem GPU e o download não foi feito. O `llama-server.exe` real do Windows também não rodou aqui.
+- O instalador do Windows (`instalar.bat`/`instalar.ps1`) e o `DeepHatAgent.exe` não foram executados nesta máquina Linux; o instalador existente continua o mesmo e só o executável foi recompilado.
+- Tempo real de download, carga e resposta no PC do Danilo, uso de RAM/VRAM e qualidade das respostas do modelo local.
+- Queda real do PC no meio de uma conversa local (o caminho foi testado com agente simulado e com o agente real encerrado por SIGTERM).
+
+### O que o Danilo precisa fazer
+
+1. Baixar `dist/DeepHatAgent-windows.zip` (agente 1.3.0) e rodar `instalar.bat` novamente com o PC ligado, usando `https://deephat.onrender.com`, o mesmo `AGENT_TOKEN` e a mesma pasta de trabalho.
+2. Abrir o site, confirmar **Agente online** e escolher **DeepHat-V1-7B (PC ligado)** no seletor, no modo normal.
+3. Esperar o download único (~30 MB do llama.cpp + ~4,68 GB do GGUF); o progresso aparece no seletor/faixa. Requisitos: 8 GB de RAM no mínimo (16 GB recomendado), ~6 GB de disco livre, Windows x64; GPU com ~6 GB de VRAM acelera, mas não é obrigatória.
+4. Testar uma conversa no modo normal; conferir que o modo projeto/executar usa o Qwen4 com aviso; desligar o PC (ou o agente) e conferir o aviso amigável e o botão **Usar Qwen4 agora**.
+5. Se o download corromper, apagar `%LOCALAPPDATA%\DeepHatAgent\modelos` e ativar de novo no site.
+
 ## Peça 8 — Publicar o DeepHat no ar (GitHub, Turso e Render free)
 
 ### O que foi feito

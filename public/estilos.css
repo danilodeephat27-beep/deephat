@@ -721,6 +721,13 @@ button {
   line-height: 1.4;
 }
 
+.modelo-aviso {
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
 .menu-modelos-dica {
   margin: 9px 4px 0;
   color: var(--texto-3);
@@ -956,12 +963,40 @@ button {
   color: #92400e;
   font-size: 13px;
   line-height: 1.45;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.faixa-aviso[hidden] {
+  display: none;
+}
+
+.faixa-aviso .faixa-texto {
+  flex: 1 1 280px;
 }
 
 .faixa-aviso.erro {
   border-color: #fecaca;
   background: #fef2f2;
   color: #991b1b;
+}
+
+.btn-faixa-acao {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border: 1px solid #5eead4;
+  border-radius: 8px;
+  background: #f0fdfa;
+  color: var(--primaria-forte);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-faixa-acao:hover {
+  background: #ccfbf1;
 }
 
 /* -------------------------------------------------------------- chat */

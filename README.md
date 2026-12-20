@@ -2,7 +2,7 @@
 
 Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e defensiva) e DevOps**. Conversa em português do Brasil, lembra do que é importante entre conversas e executa comandos e ferramentas no PC do Danilo por meio de um agente leve. Usa só serviços gratuitos.
 
-> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120), peça 5 (OCR de imagens, Word e Excel, 130/130), peça 6 (modos normal, projeto e executar, 138/138), peça 7 (teste do DeepHat-V1-7B contra o Qwen no Kaggle, 144/144) e peça 8 (publicado no ar: GitHub, Turso e Render free, 144/144 — https://deephat.onrender.com). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub, o OCR real e o deploy no Render com Turso foram rodados aqui. O instalador do Windows, o OpenViking e o notebook no Kaggle ficam para o Danilo.
+> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120), peça 5 (OCR de imagens, Word e Excel, 130/130), peça 6 (modos normal, projeto e executar, 138/138), peça 7 (teste do DeepHat-V1-7B contra o Qwen no Kaggle, 144/144), peça 8 (publicado no ar: GitHub, Turso e Render free — https://deephat.onrender.com) e peça 9 (dois cérebros: Qwen4 na nuvem e DeepHat-V1-7B no PC pelo agente, 147/147 + testes Go e ponta a ponta com o agente Linux real; seção 18). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub, o OCR real e o deploy no Render com Turso foram rodados aqui. O instalador do Windows, o OpenViking e o notebook no Kaggle ficam para o Danilo. O DeepHat-V1-7B real (4,68 GB, com GPU ou CPU) não foi baixado nem rodado nesta máquina; o fluxo local foi testado com llama-server falso e com o agente real em Linux.
 
 ## O que está nesta base
 
@@ -34,11 +34,12 @@ Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e 
 - **Pesquisa na web com fontes** (`pesquisar_web`): busca grátis em DuckDuckGo, Bing e Mojeek, lê as páginas e responde citando os links (seção 10).
 - **Pesquisa no GitHub** (`pesquisar_github`): busca repositórios, lê README e licença de um projeto e acha trechos de código, grátis e com a licença destacada (seção 11).
 - **Auto-melhoria** (`melhorar_codigo`) com card de confirmação, backup, testes numa cópia e publicação só se os testes passarem; e **backup no Codeberg** opcional.
-- **Teste do DeepHat-V1-7B contra o Qwen no Kaggle (opcional)**: notebook pronto, 14 perguntas em arquivo separado e comparador de respostas (seção 15). Não troca o modelo do site.
+- **Teste do DeepHat-V1-7B contra o Qwen no Kaggle (opcional)**: notebook pronto, 14 perguntas em arquivo separado e comparador de respostas (seção 15).
+- **Dois cérebros no site (peça 9)**: Qwen4 na nuvem continua padrão; **DeepHat-V1-7B (PC ligado)** é a segunda opção, com o modelo GGUF de 4 bits rodando no llama.cpp do PC pelo agente, só com o PC ligado e só no modo normal (seção 18).
 
 ## O que NÃO entra nesta base (fica para as próximas)
 
-- Trocar o modelo do site pelo DeepHat-V1-7B: o teste no Kaggle só mede e compara; o modelo do site continua o configurado no servidor (seção 15).
+- Trocar o modelo padrão do site pelo DeepHat-V1-7B: o padrão na nuvem continua o Qwen4; o DeepHat-V1-7B roda opcionalmente no PC (seção 18).
 
 A publicação da auto-melhoria no GitHub continua existindo, mas só roda se `GITHUB_TOKEN` e o repositório forem configurados pelo Danilo. O mesmo token, se existir, também é usado (de forma opcional) pela pesquisa de código no GitHub.
 
@@ -67,7 +68,7 @@ A publicação da auto-melhoria no GitHub continua existindo, mas só roda se `G
  └───────────────────────────────────────────────────────────┘
 ```
 
-O cérebro fica na nuvem. O PC não roda modelo de IA e não precisa de Ollama, Python ou Node para o agente funcionar.
+O cérebro padrão fica na nuvem. O PC não precisa de Ollama, Python ou Node para o agente funcionar. Opcionalmente (peça 9), o PC pode rodar o DeepHat-V1-7B em GGUF pelo próprio agente, com llama.cpp, só com o PC ligado e só no modo normal.
 
 ## 1. Rodar localmente
 
@@ -109,6 +110,19 @@ Teste ponta a ponta com o agente real em Linux (precisa do Go 1.22+):
 ```bash
 GO=/caminho/para/go bash agent/build.sh
 DEEPHAT_AGENT_BIN=agent/bin/deephat-linux node tests/e2e-agente-real.mjs
+```
+
+Teste ponta a ponta do modelo local com o agente real em Linux e um llama-server falso (OpenAI compatível), sem baixar o modelo real nem precisar de GPU:
+
+```bash
+GO=/caminho/para/go bash agent/build.sh
+node tests/e2e-modelo-local.mjs
+```
+
+Testes Go do agente (incluem download com retomada, zip do llama.cpp e carregar/descarregar/recarregar o modelo):
+
+```bash
+cd agent && go test -count=1 ./...
 ```
 
 ## 2. Modelo grátis (cérebro)
@@ -471,7 +485,8 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 ├── kaggle/               deephat-teste.ipynb, perguntas.json, INSTRUCOES.md (teste no Kaggle)
 ├── public/               index.html, app.js, estilos.css, markdown.js, favicon.svg
 ├── agent/                fontes Go, instaladores, DeepHatAgent.exe, build.sh
-├── tests/                testes automatizados e e2e (agente real e OpenViking real)
+│   └── modelo_local.go   DeepHat-V1-7B no PC: download GGUF/llama.cpp, servidor local e ociosidade
+├── tests/                testes automatizados e e2e (agente real, OpenViking real e modelo local)
 ├── dist/                 DeepHatAgent-windows.zip
 ├── Dockerfile, docker-compose.yml, render.yaml, deploy.sh
 ├── .env.example
@@ -541,5 +556,63 @@ O notebook e o modelo **não foram rodados aqui** (não há GPU nesta máquina).
 9. **Testar os modos novos:** mandar `modo projeto`, ver a pílula mudar no topo e pedir uma tarefa de vários passos no PC; mandar `modo executar` e pedir um comando curto; mandar `modo normal` para voltar. Conferir se o resumo separa "Feito e confirmado" de "Não confirmado ou falhou" e se uma ação destrutiva no modo executar ainda pede confirmação.
 10. **Opcional — testar o DeepHat-V1-7B no Kaggle:** subir `kaggle/deephat-teste.ipynb`, ligar GPU T4 x2 e Internet, rodar tudo, baixar `respostas.csv` e rodar `node scripts/comparar-respostas.js respostas.csv`. Ler a tabela e o resumo antes de decidir qualquer troca de modelo (seção 15).
 11. **Opcional:** criar um `GITHUB_TOKEN` só de leitura pública no GitHub e colocar no Render para liberar a busca de código em qualquer repositório e aumentar o limite grátis. Sem ele, a pesquisa no GitHub já funciona para repositórios, detalhes e código dentro de um repositório informado.
+12. **Ativar o DeepHat-V1-7B no PC (peça 9):** instalar o agente v1.3.0 no Windows com o PC ligado, selecionar **DeepHat-V1-7B (PC ligado)** no modo normal, esperar o download único (~4,68 GB + llama.cpp) e testar. Precisa de 8 GB de RAM no mínimo (16 GB recomendado) e ~6 GB de disco livre; veja a seção 18.
 
 Detalhes do que foi feito e testado estão em [RELATORIO.md](RELATORIO.md).
+
+---
+## 18. DeepHat-V1-7B no PC (peça 9)
+
+O site agora tem **dois cérebros**:
+
+- **Qwen4 na nuvem** — continua sendo o padrão e o modelo dos modos projeto e executar.
+- **DeepHat-V1-7B (PC ligado)** — segunda opção no seletor. Roda o modelo GGUF de 4 bits no PC do Danilo, dentro do agente, com llama.cpp local compatível com OpenAI. Só aparece habilitado com o agente online; sem o PC ligado, fica desativada com o aviso "precisa do PC ligado com o agente".
+
+O modelo é o `deephat-v1-7b-Q4_K_M.gguf` (~4,68 GB), quantização comunitária `KikoCis/DeepHat-V1-7B-GGUF` do `DeepHat/DeepHat-V1-7B` oficial. A licença é Apache-2.0 + DeepHat Extension (uso comercial tem restrições; veja a seção 15).
+
+### Como ativar (passo a passo)
+
+1. No PC Windows, baixe `dist/DeepHatAgent-windows.zip` (agente **1.3.0**), extraia e rode `instalar.bat` de novo por cima da instalação atual (endereço `https://deephat.onrender.com`, mesmo `AGENT_TOKEN` e pasta de trabalho).
+2. Abra o chat e confira **Agente online** no topo.
+3. Abra o seletor de modelo e escolha **DeepHat-V1-7B (PC ligado)**. O agente baixa uma única vez o `llama-server.exe` (~30 MB, Windows x64) e o arquivo GGUF (~4,68 GB) para `%LOCALAPPDATA%\DeepHatAgent\modelos`. O progresso aparece no seletor e na faixa de aviso.
+4. No **modo normal**, mande uma mensagem. O agente carrega o modelo no primeiro pedido (pode demorar) e responde pelo `llama-server` local em `127.0.0.1`, numa porta livre, sem expor nada na rede.
+5. Sem pedidos por 10 minutos, o agente descarrega o modelo para economizar memória; o próximo pedido carrega de novo.
+6. Se o PC desligar ou cair durante uma conversa local, o site mostra um aviso amigável e o botão **Usar Qwen4 agora** para continuar na nuvem.
+7. Em **modo projeto** ou **modo executar**, o pedido usa o Qwen4 na nuvem e o chat avisa que o modelo local só funciona no modo normal.
+
+### Requisitos
+
+| Item | Mínimo | Recomendado |
+| --- | --- | --- |
+| RAM | 8 GB (apertado, contexto curto) | 16 GB |
+| Disco livre | ~5 GB | ~6 GB ou mais |
+| CPU | x64 (Windows 10/11) | x64 com vários núcleos |
+| GPU | não é obrigatória (roda em CPU, mais lento) | ~6 GB de VRAM acelera |
+| Conexão | só no primeiro download | internet estável |
+| Agente | v1.3.0 ou mais novo, PC ligado | — |
+
+No Linux o download automático do `llama-server` não roda (só Windows x64); para testes, aponte `DEEPHAT_LOCAL_LLAMA_SERVER` para um binário local. O download do GGUF retoma de onde parou (arquivo `.part` com `Range`) se a conexão cair.
+
+### O que o modelo local pode fazer
+
+- No **modo normal**: conversa e `pesquisar_web` (quando o modelo pedir). As ferramentas de PC (executar comando, ler/apagar arquivo, instalar etc.) ficam bloqueadas no modelo local; para elas, use o Qwen4.
+- **Projeto e executar**: continuam no Qwen4 na nuvem, com aviso no início da resposta.
+
+### Variáveis opcionais do servidor
+
+| Variável | Padrão | Para que serve |
+| --- | --- | --- |
+| `AGENT_LOCAL_TIMEOUT_MS` | `180000` | Tempo máximo de uma resposta pelo modelo local. |
+| `AGENT_LOCAL_PREP_TIMEOUT_MS` | `30000` | Tempo máximo do comando de preparo/download. |
+| `LOCAL_CONTEXT_MAX_CHARS` | `9000` | Limite de texto do histórico/prompt enviado ao modelo local. |
+| `LOCAL_HISTORY_LIMIT` | `8` | Quantas mensagens anteriores o modelo local recebe. |
+| `LOCAL_MAX_TOKENS` | `768` | Tamanho máximo da resposta local (1 a 4096). |
+
+Variáveis opcionais no PC, antes de iniciar o agente: `DEEPHAT_LOCAL_MODEL_PATH` (caminho de um GGUF alternativo), `DEEPHAT_LOCAL_LLAMA_SERVER` (caminho de um llama-server já existente), `DEEPHAT_LOCAL_MODEL_DIR` (pasta dos arquivos), `DEEPHAT_LOCAL_IDLE_SECONDS` (ociosidade antes de descarregar, padrão 600 s), `DEEPHAT_LOCAL_START_TIMEOUT_SECONDS` e `DEEPHAT_LOCAL_CONTEXT` (contexto, padrão 8192).
+
+### Limitações reais
+
+- O modelo real de 4,68 GB **não foi baixado nem executado** nesta máquina (sem GPU): o fluxo foi provado com llama-server falso, agente real em Linux, agente simulado nos testes do site e testes Go. O tempo real de download, carga e resposta no PC do Danilo só será conhecido ao ativar.
+- Sem GPU, a resposta em CPU é mais lenta; com 8 GB de RAM o contexto fica apertado. O agente usa contexto de 8192 tokens e o servidor limita o prompt a 9000 caracteres e 8 mensagens.
+- Se o download corromper, apague o `.gguf`/`.part` em `%LOCALAPPDATA%\DeepHatAgent\modelos` e ative de novo.
+- O desinstalador apaga `%LOCALAPPDATA%\DeepHatAgent` inteiro, incluindo o modelo baixado; a pasta de trabalho continua intacta.

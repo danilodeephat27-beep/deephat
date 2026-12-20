@@ -38,6 +38,7 @@ type Executor struct {
 	timeoutComando    time.Duration
 	timeoutInstalacao time.Duration
 	limiteSaida       int
+	local             *GerenciadorLocal
 }
 
 func novoExecutor(cfg *Config) (*Executor, error) {
@@ -73,6 +74,7 @@ func novoExecutor(cfg *Config) (*Executor, error) {
 		timeoutComando:    timeout,
 		timeoutInstalacao: timeoutInst,
 		limiteSaida:       limite,
+		local:             novoGerenciadorLocal(cfg, nil),
 	}, nil
 }
 
@@ -161,6 +163,10 @@ func (e *Executor) executarFerramenta(ctx context.Context, ferramenta string, ar
 		return e.apagarArquivo(args)
 	case "instalar_pacote":
 		return e.instalarPacote(ctx, args)
+	case "preparar_modelo_local":
+		return e.prepararModeloLocal()
+	case "chat_local":
+		return e.chatLocal(ctx, args)
 	default:
 		return "", fmt.Errorf("ferramenta desconhecida pelo agente: %s", ferramenta)
 	}

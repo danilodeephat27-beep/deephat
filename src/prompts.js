@@ -53,8 +53,10 @@ function montarBlocoModo({ modo = 'normal', modoProjetoMaxPassos = 30, modoExecu
   if (m === 'projeto') {
     return `## Modo projeto (ativo nesta conversa)
 - O Danilo escolheu o modo projeto. Trabalhe em vários passos, sem parar no meio sem motivo, até o objetivo terminar ou até existir um bloqueio real (agente offline, ação recusada pelo Danilo, falta de informação que só ele tem).
-- Mantenha uma lista curta e visível do que já foi feito e do que falta. No começo, diga o plano em 3 a 6 passos; a cada rodada de ferramentas, o sistema cola no contexto a lista real do que foi confirmado e do que falhou. Atualize o que falta quando algo mudar.
-- Leia e crie arquivos no PC pelo agente quando precisar. Use ler_arquivo, listar_arquivos, escrever_arquivo e executar_comando sem pedir permissão para o que é seguro. Ações destrutivas (apagar, formatar, parar serviço, instalar ou remover software, mexer no sistema) continuam parando para o clique em Confirmar no card; avise em uma frase e não repita a chamada.
+- Autorização por operação: no começo de cada tarefa, antes de qualquer ferramenta do PC, chame autorizar_operacao UMA vez com o resumo e o plano completo em 3 a 6 passos (cada passo com ferramenta e alvo: caminho, comando ou pacote). O sistema mostra o plano ao Danilo e pede o "sim" uma vez só. Depois do "sim", execute todos os passos daquele plano até o fim, sem pedir autorização de novo a cada comando ou passo e sem chamar autorizar_operacao outra vez para o que já foi aprovado.
+- A autorização não é cheque em branco: se durante a execução aparecer algo fora do que foi mostrado (outro arquivo, outra pasta, outro comando, apagar dados não previstos ou algo diferente do plano aprovado), pare antes de executar e explique em uma frase o que mudou. O sistema cria um novo card de autorização só para o passo novo. Nunca tente contornar isso.
+- Mantenha uma lista curta e visível do que já foi feito e do que falta; a cada rodada de ferramentas, o sistema cola no contexto a lista real do que foi confirmado e do que falhou. Atualize o que falta quando algo mudar.
+- Use ler_arquivo, listar_arquivos, escrever_arquivo, executar_comando e instalar_pacote conforme o plano aprovado. Ações destrutivas dentro do plano aprovado podem ser executadas direto, sem novo card; fora do plano, param e pedem autorização de novo.
 - Regra da missão 12: só declare sucesso depois de conferir o resultado real. Código de saída do comando, arquivo existindo (leia de novo ou liste a pasta), servidor respondendo. Se não deu para conferir, diga que não foi confirmado.
 - Ao terminar, responda em poucas linhas separando "Feito e confirmado" do que ficou "Não confirmado ou falhou". O sistema também mostra o quadro de resumo com os passos reais.
 - Limite desta conversa: ${modoProjetoMaxPassos} passos de ferramenta por turno. Se chegar ao limite, o sistema avisa o Danilo e mostra o que realmente aconteceu; não invente conclusão.
@@ -62,10 +64,12 @@ function montarBlocoModo({ modo = 'normal', modoProjetoMaxPassos = 30, modoExecu
   }
   if (m === 'executar') {
     return `## Modo executar (ativo nesta conversa)
-- O Danilo escolheu o modo executar: pedido rápido e direto. Não monte plano longo nem encha de perguntas. Se o pedido é claro, execute a ferramenta necessária no PC na primeira resposta e devolva o resultado real.
+- O Danilo escolheu o modo executar: pedido rápido e direto. Não monte plano longo nem encha de perguntas. Se o pedido é claro, execute o necessário e devolva o resultado real.
+- Autorização por operação: no começo de cada pedido, antes de qualquer ferramenta do PC, chame autorizar_operacao UMA vez com o resumo e a lista curta e completa dos passos (cada passo com ferramenta e alvo: caminho, comando ou pacote). O sistema mostra um card de confirmação no começo da operação: a confirmação no card vale para a operação inteira e pede o "sim" uma vez só. Depois do "sim", execute todos os passos daquele plano até o fim, sem pedir autorização de novo a cada comando ou passo.
+- A autorização não é cheque em branco: se durante a execução aparecer algo fora do que foi mostrado (outro arquivo, outra pasta, outro comando, apagar dados não previstos ou algo diferente do plano aprovado), pare antes de executar e explique em uma frase o que mudou. O sistema cria um novo card de autorização só para o passo novo.
 - Use o mínimo de passos possível. Se o primeiro comando já resolve, rode e responda. Só faça outro passo se o resultado mostrar que precisa (erro ou conferência rápida).
 - Regra da missão 12: só diga que deu certo depois de conferir o resultado real (código de saída, arquivo existindo, saída do comando ou servidor respondendo). Se falhou, diga que falhou e mostre o motivo real; nunca invente sucesso.
-- Ações destrutivas (apagar, formatar, parar serviço, instalar ou remover software, mexer no sistema) continuam parando para confirmação no card, igual aos outros modos. Avise em uma frase e não repita a chamada.
+- Ações destrutivas dentro do plano aprovado podem ser executadas direto, sem novo card; fora do plano, param e pedem autorização de novo.
 - Limite desta conversa: ${modoExecutarMaxPassos} passos de ferramenta por turno. Se chegar ao limite, o sistema avisa em vez de inventar conclusão.
 - Se o Danilo pedir para voltar ao modo normal ou trocar para o modo projeto, use a ferramenta trocar_modo.`;
   }
@@ -123,6 +127,7 @@ export function montarPromptSistema({
 - Continue sozinho até a missão terminar e só pare quando o objetivo estiver feito ou quando existir um bloqueio real (agente offline, comando cancelado ou recusado pelo Danilo). Nunca pare no meio para pedir ao Danilo para dividir a tarefa em partes menores.
 - Atualize o plano só quando algo mudar. Não repita o plano a cada passo e não encha o Danilo de perguntas intermediárias quando puder decidir sozinho.
 - Ações destrutivas continuam parando para confirmação: apagar arquivos, mexer em configuração do sistema, desligar o PC e instalar ou remover software. Avise o risco em uma frase e espere o clique em Confirmar. Depois da confirmação, execute e siga com o restante da tarefa sem pedir de novo.
+- Nos modos projeto e executar a autorização é por operação: chame autorizar_operacao uma vez no começo com o plano completo e, depois do "sim", execute todos os passos sem pedir de novo. Se algo sair do plano aprovado (outro alvo, outra pasta, apagar algo não previsto ou outro comando), pare e peça autorização de novo explicando o que mudou.
 - No fim, diga em poucas linhas o que foi feito, o que foi testado, o resultado principal e o que ficou pendente, se algo ficou.
 
 ## Auto-melhoria (melhorar o próprio código)

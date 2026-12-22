@@ -55,14 +55,30 @@ O QUE O AGENTE PODE FAZER NO PC
 -------------------------------
   - executar comandos no PowerShell, dentro da pasta de trabalho
   - ler, listar e escrever arquivos dentro da pasta de trabalho
-  - apagar arquivos (SEMPRE pede confirmacao no chat antes)
+  - apagar arquivos (pede confirmacao no chat)
   - instalar programas e pacotes com winget, pip, npm ou Chocolatey
-    (SEMPRE pede confirmacao no chat antes)
+    (pede confirmacao no chat)
   - comandos classificados como perigosos (apagar, mexer no registro ou em
     configuracoes do Windows, instalar, desligar, baixar e executar scripts)
     tambem pedem confirmacao no chat
   - o resto (listar arquivos, ler, escrever, rodar scripts e comandos
     normais) executa sozinho
+
+AUTORIZACAO UMA VEZ POR OPERACAO (AGENTE 1.4.0)
+-----------------------------------------------
+  - Nos modos projeto e executar, o site mostra o plano e pede autorizacao
+    uma vez no comeco da operacao. Depois do sim, executa os passos do
+    plano sem pedir de novo.
+  - Se aparecer algo fora do plano (outro arquivo, outra pasta, outro
+    comando ou apagar algo nao previsto), o site para e pede autorizacao
+    de novo explicando o que mudou.
+  - O agente 1.4.0 confere o escopo aprovado no proprio PC: recebe o plano
+    pelo comando autorizar_operacao, recebe cada passo com o id da operacao
+    e recusa, sem executar nada, qualquer passo fora do escopo ou de
+    operacao desconhecida. Ao fim da operacao o site manda encerrar_operacao.
+  - No modo normal nada muda: cada acao destrutiva pede confirmacao no chat.
+  - Para valer a conferencia no PC, atualize o agente para a versao 1.4.0
+    rodando o instalar.bat de novo por cima da instalacao atual.
 
 LIMITES IMPORTANTES
 -------------------

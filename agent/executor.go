@@ -39,6 +39,11 @@ type Executor struct {
 	timeoutInstalacao time.Duration
 	limiteSaida       int
 	local             *GerenciadorLocal
+	// Escopos aprovados por operação (modos projeto e executar). Cada entrada
+	// guarda os alvos "ferramenta|alvo" que o Danilo autorizou no chat.
+	escoposMu    sync.Mutex
+	escopos      map[string]map[string]bool
+	escoposOrdem []string
 }
 
 func novoExecutor(cfg *Config) (*Executor, error) {
@@ -75,6 +80,7 @@ func novoExecutor(cfg *Config) (*Executor, error) {
 		timeoutInstalacao: timeoutInst,
 		limiteSaida:       limite,
 		local:             novoGerenciadorLocal(cfg, nil),
+		escopos:           map[string]map[string]bool{},
 	}, nil
 }
 
@@ -137,16 +143,24 @@ func executarComando(ctx context.Context, e *Executor, cmd Comando) (resultado R
 			resultado = Resultado{OK: false, Erro: fmt.Sprintf("erro interno no agente: %v", r)}
 		}
 	}()
-	saida, err := e.executarFerramenta(ctx, cmd.Ferramenta, cmd.Argumentos)
+	saida, err := e.executarFerramenta(ctx, cmd.Ferramenta, cmd.Argumentos, cmd.OperacaoID)
 	if err != nil {
 		return Resultado{OK: false, Erro: err.Error()}
 	}
 	return Resultado{OK: true, Saida: saida}
 }
 
-func (e *Executor) executarFerramenta(ctx context.Context, ferramenta string, args map[string]json.RawMessage) (string, error) {
+func (e *Executor) executarFerramenta(ctx context.Context, ferramenta string, args map[string]json.RawMessage, operacaoID string) (string, error) {
 	if args == nil {
 		args = map[string]json.RawMessage{}
+	}
+	// Autorização por operação: o site manda o escopo aprovado uma vez e
+	// depois marca cada passo da operação. Se o passo não estiver no escopo,
+	// o agente recusa e nada é executado no PC.
+	if operacaoID != "" && ferramenta != "autorizar_operacao" && ferramenta != "encerrar_operacao" {
+		if err := e.conferirEscopo(operacaoID, ferramenta, args); err != nil {
+			return "", err
+		}
 	}
 	switch ferramenta {
 	case "executar_comando":
@@ -163,6 +177,10 @@ func (e *Executor) executarFerramenta(ctx context.Context, ferramenta string, ar
 		return e.apagarArquivo(args)
 	case "instalar_pacote":
 		return e.instalarPacote(ctx, args)
+	case "autorizar_operacao":
+		return e.autorizarOperacao(args)
+	case "encerrar_operacao":
+		return e.encerrarOperacao(args)
 	case "preparar_modelo_local":
 		return e.prepararModeloLocal()
 	case "chat_local":
@@ -170,6 +188,163 @@ func (e *Executor) executarFerramenta(ctx context.Context, ferramenta string, ar
 	default:
 		return "", fmt.Errorf("ferramenta desconhecida pelo agente: %s", ferramenta)
 	}
+}
+
+var ferramentasOperacao = map[string]bool{
+	"executar_comando": true,
+	"ler_arquivo":     true,
+	"listar_arquivos": true,
+	"escrever_arquivo": true,
+	"apagar_arquivo":  true,
+	"instalar_pacote": true,
+}
+
+type passoEscopo struct {
+	Ferramenta string `json:"ferramenta"`
+	Alvo       string `json:"alvo"`
+}
+
+func normalizarCaminhoGo(caminho string) string {
+	p := strings.TrimSpace(strings.ReplaceAll(caminho, "\\", "/"))
+	if p == "" {
+		return "."
+	}
+	partes := []string{}
+	for _, parte := range strings.Split(p, "/") {
+		if parte == "" || parte == "." {
+			continue
+		}
+		if parte == ".." {
+			if len(partes) > 0 && partes[len(partes)-1] != ".." {
+				partes = partes[:len(partes)-1]
+			} else {
+				partes = append(partes, "..")
+			}
+			continue
+		}
+		partes = append(partes, parte)
+	}
+	if len(partes) == 0 {
+		return "."
+	}
+	r := strings.Join(partes, "/")
+	if runtime.GOOS == "windows" {
+		r = strings.ToLower(r)
+	}
+	return r
+}
+
+func normalizarAlvoEscopo(ferramenta, alvo string) string {
+	a := strings.TrimSpace(alvo)
+	switch ferramenta {
+	case "executar_comando":
+		return strings.Join(strings.Fields(a), " ")
+	case "ler_arquivo", "listar_arquivos", "escrever_arquivo", "apagar_arquivo":
+		return normalizarCaminhoGo(a)
+	default:
+		return a
+	}
+}
+
+func alvoDoPassoGo(ferramenta string, args map[string]json.RawMessage) string {
+	switch ferramenta {
+	case "executar_comando":
+		v, _ := textoArg(args, "comando", false)
+		return normalizarAlvoEscopo(ferramenta, v)
+	case "ler_arquivo", "listar_arquivos", "escrever_arquivo", "apagar_arquivo":
+		v, _ := textoArg(args, "caminho", false)
+		if strings.TrimSpace(v) == "" {
+			v = "."
+		}
+		return normalizarAlvoEscopo(ferramenta, v)
+	case "instalar_pacote":
+		g, _ := textoArg(args, "gerenciador", false)
+		p, _ := textoArg(args, "pacote", false)
+		return strings.ToLower(strings.TrimSpace(g)) + ":" + strings.TrimSpace(p)
+	default:
+		return ""
+	}
+}
+
+func (e *Executor) autorizarOperacao(args map[string]json.RawMessage) (string, error) {
+	operacaoID, err := textoArg(args, "operacaoId", true)
+	if err != nil {
+		return "", err
+	}
+	operacaoID = strings.TrimSpace(operacaoID)
+	if !idValido.MatchString(operacaoID) || len(operacaoID) > 80 {
+		return "", errors.New("operacaoId inválido")
+	}
+	bruto, ok := args["passos"]
+	if !ok || len(bruto) == 0 {
+		return "", errors.New("o campo \"passos\" é obrigatório")
+	}
+	var passos []passoEscopo
+	if err := json.Unmarshal(bruto, &passos); err != nil {
+		return "", errors.New("o campo \"passos\" precisa ser uma lista")
+	}
+	if len(passos) == 0 || len(passos) > 200 {
+		return "", errors.New("a lista de passos precisa ter de 1 a 200 itens")
+	}
+	conjunto := map[string]bool{}
+	for i, p := range passos {
+		f := strings.TrimSpace(p.Ferramenta)
+		if !ferramentasOperacao[f] {
+			return "", fmt.Errorf("passo %d: ferramenta fora do escopo da operação: %q", i+1, f)
+		}
+		a := normalizarAlvoEscopo(f, p.Alvo)
+		if a == "" || a == "." && f != "listar_arquivos" && f != "ler_arquivo" && f != "escrever_arquivo" && f != "apagar_arquivo" {
+			return "", fmt.Errorf("passo %d: alvo vazio", i+1)
+		}
+		conjunto[f+"|"+a] = true
+	}
+	e.escoposMu.Lock()
+	defer e.escoposMu.Unlock()
+	if e.escopos == nil {
+		e.escopos = map[string]map[string]bool{}
+	}
+	if _, existe := e.escopos[operacaoID]; !existe {
+		e.escoposOrdem = append(e.escoposOrdem, operacaoID)
+	}
+	e.escopos[operacaoID] = conjunto
+	for len(e.escoposOrdem) > 50 {
+		antigo := e.escoposOrdem[0]
+		e.escoposOrdem = e.escoposOrdem[1:]
+		delete(e.escopos, antigo)
+	}
+	return fmt.Sprintf("Operação autorizada com %d passo(s).", len(conjunto)), nil
+}
+
+func (e *Executor) encerrarOperacao(args map[string]json.RawMessage) (string, error) {
+	operacaoID, err := textoArg(args, "operacaoId", true)
+	if err != nil {
+		return "", err
+	}
+	operacaoID = strings.TrimSpace(operacaoID)
+	e.escoposMu.Lock()
+	defer e.escoposMu.Unlock()
+	delete(e.escopos, operacaoID)
+	for i, id := range e.escoposOrdem {
+		if id == operacaoID {
+			e.escoposOrdem = append(e.escoposOrdem[:i], e.escoposOrdem[i+1:]...)
+			break
+		}
+	}
+	return "Operação encerrada.", nil
+}
+
+func (e *Executor) conferirEscopo(operacaoID, ferramenta string, args map[string]json.RawMessage) error {
+	e.escoposMu.Lock()
+	escopo, ok := e.escopos[operacaoID]
+	e.escoposMu.Unlock()
+	if !ok {
+		return errors.New("esta operação não foi autorizada neste PC; peça autorização de novo no chat. Nada foi executado")
+	}
+	alvo := alvoDoPassoGo(ferramenta, args)
+	if !escopo[ferramenta+"|"+alvo] {
+		return fmt.Errorf("fora do escopo autorizado da operação: %s %s. Nada foi executado; peça autorização de novo no chat", ferramenta, alvo)
+	}
+	return nil
 }
 
 func textoArg(args map[string]json.RawMessage, nome string, obrigatorio bool) (string, error) {

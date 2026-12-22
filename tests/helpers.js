@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { carregarConfig } from '../src/config.js';
 import { criarServidor } from '../src/server.js';
+import { alvoDoPasso } from '../src/tools.js';
 
 export const SENHA_TESTE = 'senha-de-teste-123';
 export const TOKEN_AGENTE_TESTE = 'token-do-agente-de-teste-123456';
@@ -200,6 +201,8 @@ export function iniciarAgenteSimulado(
   let parado = false;
   let modeloLocalAtual = modeloLocal;
   const comandos = [];
+  const protocolo = [];
+  const escopos = new Map();
   const controle = new AbortController();
   let pollAtual = null;
   const cabecalhos = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
@@ -225,10 +228,44 @@ export function iniciarAgenteSimulado(
         if (parado) break;
         const dados = await resp.json();
         if (dados?.tipo === 'comando') {
-          comandos.push(dados);
+          const ehProtocolo = dados.ferramenta === 'autorizar_operacao' || dados.ferramenta === 'encerrar_operacao';
+          if (ehProtocolo) {
+            protocolo.push(dados);
+          } else {
+            comandos.push(dados);
+          }
           let resultado;
           try {
-            resultado = await executar(dados);
+            if (dados.ferramenta === 'autorizar_operacao') {
+              const operacaoId = String(dados.argumentos?.operacaoId || '');
+              const passos = Array.isArray(dados.argumentos?.passos) ? dados.argumentos.passos : [];
+              escopos.set(operacaoId, new Set(passos.map((p) => `${p.ferramenta}|${p.alvo}`)));
+              resultado = { ok: true, saida: `Operação autorizada com ${passos.length} passo(s).` };
+            } else if (dados.ferramenta === 'encerrar_operacao') {
+              escopos.delete(String(dados.argumentos?.operacaoId || ''));
+              resultado = { ok: true, saida: 'Operação encerrada.' };
+            } else if (dados.operacaoId) {
+              // Mesma conferência do agente real (Go): fora do escopo não executa.
+              const escopo = escopos.get(dados.operacaoId);
+              if (!escopo) {
+                resultado = {
+                  ok: false,
+                  erro: 'esta operação não foi autorizada neste PC; peça autorização de novo no chat. Nada foi executado',
+                };
+              } else {
+                const alvo = alvoDoPasso(dados.ferramenta, dados.argumentos || {});
+                if (!escopo.has(`${dados.ferramenta}|${alvo}`)) {
+                  resultado = {
+                    ok: false,
+                    erro: `fora do escopo autorizado da operação: ${dados.ferramenta} ${alvo}. Nada foi executado; peça autorização de novo no chat`,
+                  };
+                } else {
+                  resultado = await executar(dados);
+                }
+              }
+            } else {
+              resultado = await executar(dados);
+            }
           } catch (erro) {
             resultado = { ok: false, erro: erro.message || 'falha no agente simulado' };
           }
@@ -254,6 +291,7 @@ export function iniciarAgenteSimulado(
 
   return {
     comandos,
+    protocolo,
     definirModeloLocal(status) {
       modeloLocalAtual = status;
       // Interrompe o long-poll atual para o próximo poll já levar o status novo.

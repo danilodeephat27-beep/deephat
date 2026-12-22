@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import {
+  DEFINICAO_AUTORIZAR_OPERACAO,
   DEFINICOES_FERRAMENTAS,
   FERRAMENTAS_AGENTE,
+  FERRAMENTAS_OPERACAO,
+  alvoDoPasso,
   avaliarRisco,
+  descricaoPassoOperacao,
+  passoDentroDoEscopo,
   rotuloFerramenta,
   validarArgumentos,
 } from './tools.js';
@@ -104,6 +109,75 @@ const OFERTA_QWEN =
   'Para continuar agora com o **Qwen4** (que fica sempre ligado na nuvem), clique em **Usar Qwen4 agora** no aviso acima do chat ou escolha o Qwen no seletor de modelos.';
 const MENSAGEM_LOCAL_PC_OFFLINE =
   `**O DeepHat-V1-7B precisa do PC ligado com o agente.** O agente do PC está offline agora, então o modelo local não pode responder. Sua mensagem ficou guardada nesta conversa. Ligue o PC, abra o DeepHat e mande a mensagem de novo.\n\n${OFERTA_QWEN}`;
+// Cards de autorização por operação (modos projeto e executar).
+const CARD_OPERACAO_INICIAL = 'autorizar_operacao';
+const CARD_OPERACAO_ESCOPO = 'ampliar_escopo';
+
+function parseListaJson(texto) {
+  try {
+    const valor = JSON.parse(texto || '[]');
+    return Array.isArray(valor) ? valor : [];
+  } catch {
+    return [];
+  }
+}
+
+function dedupeEscopo(itens) {
+  const vistos = new Set();
+  const saida = [];
+  for (const item of Array.isArray(itens) ? itens : []) {
+    if (!item || typeof item !== 'object') continue;
+    const chave = `${item.ferramenta}|${item.alvo}`;
+    if (vistos.has(chave)) continue;
+    vistos.add(chave);
+    saida.push(item);
+  }
+  return saida;
+}
+
+function passosParaCard(passos) {
+  return (Array.isArray(passos) ? passos : []).map((p) => ({
+    ferramenta: p.ferramenta,
+    alvo: p.alvo,
+    descricao: p.descricao || p.resumo || p.alvo || p.ferramenta,
+  }));
+}
+
+function montarNotaOperacao({ operacao, tipo, escopo, novos = [], resultados = [], motivo = '' }) {
+  const linhas = ['[Evento interno do sistema — não é uma mensagem do Danilo]'];
+  if (tipo === 'inicial') {
+    linhas.push(`O Danilo AUTORIZOU a operação "${operacao.resumo}".`);
+    linhas.push('Status: executada');
+    linhas.push(`Plano aprovado (${escopo.length} passo${escopo.length === 1 ? '' : 's'}):`);
+    for (const p of escopo) linhas.push(`- ${p.ferramenta}: ${p.descricao || p.alvo}`);
+    if (resultados.length) {
+      linhas.push('Passos já executados agora:');
+      for (const r of resultados) {
+        if (r.ok) {
+          linhas.push(`- ${r.ferramenta}: OK — ${truncar(String(r.resultado || '(ação concluída sem saída)'), 1200)}`);
+        } else {
+          linhas.push(`- ${r.ferramenta}: falhou — ${truncar(String(r.erro || 'falha desconhecida'), 400)}`);
+        }
+      }
+    }
+    linhas.push('');
+    linhas.push(
+      'Agora execute todos os passos do plano aprovado até o fim, sem pedir autorização de novo a cada passo e sem chamar autorizar_operacao outra vez para o que já está no plano. Se precisar de algo fora do plano (outro arquivo, outra pasta, outro comando, apagar algo não previsto), pare: o sistema cria um novo pedido de autorização explicando o que mudou. Confira o resultado real de cada passo e, no fim, responda em poucas linhas separando "Feito e confirmado" de "Não confirmado ou falhou".',
+    );
+  } else {
+    linhas.push(`O Danilo AUTORIZOU a mudança de escopo da operação "${operacao.resumo}".`);
+    linhas.push(`Motivo: ${motivo || 'passo fora do plano aprovado'}`);
+    linhas.push('Status: executada');
+    linhas.push('Passos novos autorizados:');
+    for (const p of novos) linhas.push(`- ${p.ferramenta}: ${p.descricao || p.alvo}`);
+    linhas.push('');
+    linhas.push(
+      'Continue a operação: execute o passo novo autorizado e os passos restantes do plano aprovado, sem pedir autorização de novo para o que está no plano. Se aparecer algo fora do plano, pare e o sistema pede autorização de novo. Confira o resultado real e responda ao Danilo em poucas linhas separando "Feito e confirmado" de "Não confirmado ou falhou".',
+    );
+  }
+  return linhas.join('\n');
+}
+
 const MENSAGEM_LOCAL_ERRO =
   `**O DeepHat-V1-7B não conseguiu responder no PC agora.** O modelo local encontrou um problema; nada foi inventado ou respondido por ele. Você pode tentar de novo ou ver o log do agente em %LOCALAPPDATA%\\DeepHatAgent\\agent.log.\n\n${OFERTA_QWEN}`;
 
@@ -315,7 +389,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     return `${ws}\\${c.replace(/^[\\/]+/, '').replace(/\//g, '\\')}`;
   }
 
-  async function executarFerramentaSegura(nome, args, { conversaId }) {
+  async function executarFerramentaSegura(nome, args, { conversaId, operacaoId = '' }) {
     if (nome === 'trocar_modo') {
       await store.definirModoConversa(conversaId, args.modo);
       return {
@@ -354,7 +428,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
       }
       const agenteInfo = hub.status().agentes.find((a) => a.online) || null;
       const timeoutMs = nome === 'instalar_pacote' ? config.tempoInstalacaoMs : config.tempoAgenteMs;
-      const resultado = await hub.enviarComando(nome, args, { timeoutMs });
+      const resultado = await hub.enviarComando(nome, args, { timeoutMs, ...(operacaoId ? { operacaoId } : {}) });
       // Só conta como executado quando o agente do PC confirmou (ok === true).
       if (resultado?.ok !== true) {
         throw new Error(resultado?.erro || 'O agente no PC não conseguiu concluir a ação.');
@@ -373,6 +447,53 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
       };
     }
     throw new Error(`Ferramenta não permitida: ${nome}`);
+  }
+
+  // Registra no agente do PC o escopo aprovado de uma operação. O agente
+  // confere cada comando contra esse escopo (defesa extra no lado do PC).
+  // Agente antigo não conhece o comando e devolve erro; o site segue
+  // garantindo o escopo sozinho.
+  async function registrarEscopoNoAgente(operacaoId, escopo) {
+    if (!hub.estaOnline()) return false;
+    try {
+      const passosEscopo = (Array.isArray(escopo) ? escopo : []).map((p) => ({ ferramenta: p.ferramenta, alvo: p.alvo }));
+      const resultado = await hub.enviarComando(
+        'autorizar_operacao',
+        { operacaoId, passos: passosEscopo },
+        { timeoutMs: 10_000 },
+      );
+      if (resultado?.ok !== true) {
+        logger.warn?.(`[operacao] agente não confirmou o escopo (talvez agente antigo): ${resultado?.erro || 'sem detalhe'}`);
+      }
+      return resultado?.ok === true;
+    } catch (erro) {
+      logger.warn?.(`[operacao] falha ao registrar escopo no agente: ${erro?.message || erro}`);
+      return false;
+    }
+  }
+
+  async function criarCardOperacao({ conversaId, operacaoId, tipo, resumo, passos, motivo = '', novosPassos = [] }) {
+    const ehInicial = tipo === 'inicial';
+    const lista = ehInicial ? passos : novosPassos;
+    return store.criarAcao({
+      conversaId,
+      ferramenta: ehInicial ? CARD_OPERACAO_INICIAL : CARD_OPERACAO_ESCOPO,
+      argumentos: {
+        operacaoId,
+        tipo,
+        resumo: resumo || '',
+        passos: passosParaCard(lista),
+        ...(motivo ? { motivo } : {}),
+        ...(!ehInicial && novosPassos.length ? { novosPassos } : {}),
+      },
+      descricao: ehInicial
+        ? `Autorizar a operação: ${resumo} (${lista.length} passo${lista.length === 1 ? '' : 's'}).`
+        : `A operação mudou: ${motivo} Autorizar só este passo novo: ${passosParaCard(lista)
+            .map((p) => p.descricao)
+            .join('; ')}.`,
+      risco: 'alto',
+      categoria: ehInicial ? 'operacao' : 'escopo',
+    });
   }
 
   // Pede ao agente do PC para chamar o DeepHat-V1-7B local (llama.cpp).
@@ -431,7 +552,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     };
   }
 
-  async function turnoComModelo(conversaId, { notaInterna = null, passosIniciais = [] } = {}) {
+  async function turnoComModelo(conversaId, { notaInterna = null, passosIniciais = [], operacaoInicial = null } = {}) {
     const conversa = await store.obterConversa(conversaId);
     let modoAtual = MODOS_TRABALHO.includes(conversa?.modo) ? conversa.modo : 'normal';
     const selecionado = (await llm.lerSelecionado?.()) || '';
@@ -487,6 +608,21 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     };
     if (notaInterna) mensagens.push({ role: 'user', content: notaInterna });
 
+    // Operação aprovada que continua neste turno (modos projeto e executar).
+    let operacao = operacaoInicial?.id
+      ? { id: String(operacaoInicial.id), escopo: Array.isArray(operacaoInicial.escopo) ? operacaoInicial.escopo : [] }
+      : null;
+    const modoEhOperacao = () => modoAtual === 'projeto' || modoAtual === 'executar';
+    const encerrarOperacaoAtual = () => {
+      if (!operacao) return;
+      const operacaoId = operacao.id;
+      operacao = null;
+      store.atualizarOperacao(operacaoId, { status: 'concluida' }).catch(() => {});
+      if (hub.estaOnline()) {
+        hub.enviarComando('encerrar_operacao', { operacaoId }, { timeoutMs: 3000 }).catch(() => {});
+      }
+    };
+
     const passos = [...passosIniciais];
     const limiteDoModo = () =>
       modoAtual === 'projeto'
@@ -534,15 +670,19 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
       return mudou;
     }
 
-    const ferramentasDoTurno = usarLocal ? FERRAMENTAS_MODELO_LOCAL : DEFINICOES_FERRAMENTAS;
+    function ferramentasDoTurno() {
+      if (usarLocal) return FERRAMENTAS_MODELO_LOCAL;
+      if (modoEhOperacao()) return [...DEFINICOES_FERRAMENTAS, DEFINICAO_AUTORIZAR_OPERACAO];
+      return DEFINICOES_FERRAMENTAS;
+    }
     const maxTokensDoTurno = usarLocal ? config.deephatLocal.maxTokens : config.llm.maxTokens;
-    async function chamarModeloDoTurno(listaMensagens, ferramentas = ferramentasDoTurno, maxTokens = maxTokensDoTurno) {
+    async function chamarModeloDoTurno(listaMensagens, ferramentas = ferramentasDoTurno(), maxTokens = maxTokensDoTurno) {
       if (usarLocal) return await chamarModeloLocal(listaMensagens, ferramentas);
       return await llm.chat({ messages: listaMensagens, tools: ferramentas, maxTokens });
     }
 
     async function chamarProtegido() {
-      const tools = ferramentasDoTurno;
+      const tools = ferramentasDoTurno();
       // Controle preventivo: se o pedido passar do orçamento de tokens/min do
       // provedor, compacta antes de chamar (só no modelo da nuvem).
       if (!usarLocal) {
@@ -650,6 +790,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
           const texto = `Não consegui continuar a tarefa agora porque os modelos/provedores não responderam. Nada além do que está no resumo abaixo foi executado de verdade.${resumoParcial ? `\n\n${resumoParcial}` : ''}\n\nDiga "continuar" para eu retomar do passo onde parei.`;
           const mensagem = await salvarNoTurno(texto, resumoParcial);
           await gerarResumoSeNecessario(conversaId);
+          encerrarOperacaoAtual();
           return { mensagem, acaoPendente: null };
         }
         resposta = recuperada;
@@ -673,6 +814,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
           : respostaComFontes;
         const mensagem = await salvarNoTurno(conteudo, resumo);
         await gerarResumoSeNecessario(conversaId);
+        encerrarOperacaoAtual();
         return { mensagem, acaoPendente: null };
       }
 
@@ -731,8 +873,148 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
         }
 
         const agenteInfo = hub.status().agentes.find((a) => a.online) || null;
+        let executarComEscopo = false;
+
+        // Autorização por operação (modos projeto e executar).
+        if (tc.name === CARD_OPERACAO_INICIAL) {
+          if (!modoEhOperacao()) {
+            mensagens.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              content: 'ERRO: autorizar_operacao só vale nos modos projeto e executar.',
+            });
+            continue;
+          }
+          const escopoAtual = operacao ? operacao.escopo : [];
+          const novos = operacao
+            ? args.passos.filter((p) => !escopoAtual.some((e) => e.ferramenta === p.ferramenta && e.alvo === p.alvo))
+            : args.passos;
+          if (operacao && novos.length === 0) {
+            mensagens.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              content: 'ERRO: esses passos já estão no plano aprovado. Execute-os sem pedir autorização de novo.',
+            });
+            continue;
+          }
+          const precisaAgente = novos.some((p) => FERRAMENTAS_AGENTE.has(p.ferramenta));
+          if (precisaAgente && !hub.estaOnline()) {
+            const textoOffline =
+              'o agente do PC está offline, então a operação não foi autorizada nem executada. Avise o Danilo para iniciar o DeepHat no Windows. Não diga que a operação está aguardando confirmação.';
+            passos.push({ ferramenta: tc.name, args, ok: false, erro: textoOffline });
+            mensagens.push({ role: 'tool', tool_call_id: tc.id, content: `ERRO: ${textoOffline}` });
+            continue;
+          }
+          if (!operacao) {
+            const op = await store.criarOperacao({ conversaId, resumo: args.resumo, plano: args.passos, fila: [] });
+            operacao = { id: op.id, escopo: [] };
+            const infoPendente = {
+              ferramenta: tc.name,
+              args: { resumo: args.resumo },
+              ok: false,
+              pendente: true,
+              resumo: args.resumo,
+            };
+            passoPendente = infoPendente;
+            acaoPendente = await criarCardOperacao({
+              conversaId,
+              operacaoId: op.id,
+              tipo: 'inicial',
+              resumo: args.resumo,
+              passos: args.passos,
+            });
+            break;
+          }
+          const motivo = `o modelo pediu passos novos fora do plano aprovado (${args.resumo || 'sem resumo'})`;
+          const infoPendente = { ferramenta: tc.name, args, ok: false, pendente: true, resumo: motivo };
+          passoPendente = infoPendente;
+          acaoPendente = await criarCardOperacao({
+            conversaId,
+            operacaoId: operacao.id,
+            tipo: 'escopo',
+            resumo: args.resumo,
+            passos: [],
+            motivo,
+            novosPassos: novos,
+          });
+          break;
+        }
+
+        if (modoEhOperacao() && FERRAMENTAS_OPERACAO.has(tc.name)) {
+          if (!operacao) {
+            // Modelo não chamou autorizar_operacao: a operação nasce com os
+            // passos do PC que ele já emitiu nesta resposta. Depois do "sim",
+            // eles são executados e o modelo continua.
+            const plano = [];
+            const fila = [];
+            for (const outro of resposta.toolCalls) {
+              if (!FERRAMENTAS_OPERACAO.has(outro.name)) continue;
+              let argsOutro;
+              try {
+                argsOutro = validarArgumentos(outro.name, extrairArgs(outro));
+              } catch {
+                continue;
+              }
+              const alvo = alvoDoPasso(outro.name, argsOutro);
+              if (plano.some((p) => p.ferramenta === outro.name && p.alvo === alvo)) continue;
+              plano.push({ ferramenta: outro.name, alvo, descricao: descricaoPassoOperacao(outro.name, argsOutro) });
+              fila.push({ ferramenta: outro.name, argumentos: argsOutro });
+            }
+            if (!plano.length) {
+              mensagens.push({ role: 'tool', tool_call_id: tc.id, content: 'ERRO: não consegui montar o plano da operação.' });
+              continue;
+            }
+            if (plano.some((p) => FERRAMENTAS_AGENTE.has(p.ferramenta)) && !hub.estaOnline()) {
+              const textoOffline =
+                'o agente do PC está offline, então a operação não foi autorizada nem executada. Avise o Danilo para iniciar o DeepHat no Windows. Não diga que a operação está aguardando confirmação.';
+              passos.push({ ferramenta: tc.name, args, ok: false, erro: textoOffline });
+              mensagens.push({ role: 'tool', tool_call_id: tc.id, content: `ERRO: ${textoOffline}` });
+              continue;
+            }
+            const resumo = `Executar ${plano.length} passo${plano.length === 1 ? '' : 's'} no PC`;
+            const op = await store.criarOperacao({ conversaId, resumo, plano, fila });
+            operacao = { id: op.id, escopo: [] };
+            const infoPendente = { ferramenta: tc.name, args, ok: false, pendente: true, resumo };
+            passoPendente = infoPendente;
+            acaoPendente = await criarCardOperacao({
+              conversaId,
+              operacaoId: op.id,
+              tipo: 'inicial',
+              resumo,
+              passos: plano,
+            });
+            break;
+          }
+          if (!passoDentroDoEscopo(tc.name, args, operacao.escopo)) {
+            const alvo = alvoDoPasso(tc.name, args);
+            const descricao = descricaoPassoOperacao(tc.name, args);
+            const entrada = { ferramenta: tc.name, alvo, descricao };
+            if (FERRAMENTAS_AGENTE.has(tc.name) && !hub.estaOnline()) {
+              const textoOffline =
+                'o agente do PC está offline, então o passo novo não foi autorizado nem executado. Avise o Danilo para iniciar o DeepHat no Windows.';
+              passos.push({ ferramenta: tc.name, args, ok: false, erro: textoOffline });
+              mensagens.push({ role: 'tool', tool_call_id: tc.id, content: `ERRO: ${textoOffline}` });
+              continue;
+            }
+            const motivo = `${descricao} não estava no plano aprovado`;
+            const infoPendente = { ferramenta: tc.name, args, ok: false, pendente: true, resumo: motivo };
+            passoPendente = infoPendente;
+            acaoPendente = await criarCardOperacao({
+              conversaId,
+              operacaoId: operacao.id,
+              tipo: 'escopo',
+              resumo: '',
+              passos: [],
+              motivo,
+              novosPassos: [entrada],
+            });
+            break;
+          }
+          executarComEscopo = true;
+        }
+
         const risco = avaliarRisco(tc.name, args, { workspace: agenteInfo?.workspace || '' });
-        if (risco.exigir) {
+        if (!executarComEscopo && risco.exigir) {
           // A auto-melhoria roda no servidor; só ferramentas do PC exigem agente online.
           if (FERRAMENTAS_AGENTE.has(tc.name) && !hub.estaOnline()) {
             const textoOffline =
@@ -766,7 +1048,10 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
         }
 
         try {
-          const exec = await executarFerramentaSegura(tc.name, args, { conversaId });
+          const exec = await executarFerramentaSegura(tc.name, args, {
+            conversaId,
+            operacaoId: executarComEscopo && operacao ? operacao.id : '',
+          });
           if (exec?.modo && MODOS_TRABALHO.includes(exec.modo)) modoAtual = exec.modo;
           const saida = String(exec?.saida ?? '');
           passos.push({
@@ -794,8 +1079,15 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
 
       if (acaoPendente) {
         if (passoPendente) passos.push(passoPendente);
-        const baseTexto = (resposta.content || '').trim() ||
-          'Vou precisar da sua confirmação antes de continuar. Confira a ação abaixo e clique em **Confirmar** ou **Recusar**.';
+        let textoPadrao = 'Vou precisar da sua confirmação antes de continuar. Confira a ação abaixo e clique em **Confirmar** ou **Recusar**.';
+        if (acaoPendente.ferramenta === CARD_OPERACAO_ESCOPO) {
+          textoPadrao =
+            'A operação mudou de escopo: apareceu algo que não estava no plano aprovado. Parei antes de executar e preciso da sua autorização de novo. Confira abaixo o que mudou e clique em **Confirmar** ou **Recusar**.';
+        } else if (acaoPendente.ferramenta === CARD_OPERACAO_INICIAL) {
+          textoPadrao =
+            'Vou começar esta operação. Confira o plano abaixo e clique em **Confirmar** uma vez só: depois do sim, executo todos os passos até o fim sem pedir de novo. Se algo sair do plano, paro e peço autorização outra vez.';
+        }
+        const baseTexto = (resposta.content || '').trim() || textoPadrao;
         const conteudo = avisoFallback ? `${linhaAvisoFallback(avisoFallback)}\n\n${baseTexto}` : baseTexto;
         const resumo = resumoAtual();
         const mensagem = await salvarNoTurno(conteudo, resumo);
@@ -825,6 +1117,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     }
     const mensagem = await salvarNoTurno(textoLimite, resumoLimite);
     await gerarResumoSeNecessario(conversaId);
+    encerrarOperacaoAtual();
     return { mensagem, acaoPendente: null };
   }
 
@@ -954,11 +1247,161 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     return { mensagemUsuario, ...resultado };
   }
 
+  async function decidirOperacao(acao, aprovar) {
+    let info = {};
+    try {
+      info = JSON.parse(acao.argumentos || '{}') || {};
+    } catch {
+      info = {};
+    }
+    const operacaoId = String(info.operacaoId || '');
+    const operacao = operacaoId ? await store.obterOperacao(operacaoId) : null;
+    if (!operacao) throw new ErroNaoEncontrado('Operação não encontrada.');
+    const tipo = info.tipo === 'escopo' ? 'escopo' : 'inicial';
+    const conversaId = acao.conversa_id;
+
+    if (!aprovar) {
+      const ok = await store.recusarAcao(acao.id);
+      if (!ok) throw new ErroConflito('Esta ação já foi decidida.');
+      const atualizada = await store.obterAcao(acao.id);
+      if (tipo === 'inicial') {
+        await store.atualizarOperacao(operacao.id, { status: 'recusada', escopo: [] });
+        const nota = `[Evento interno do sistema — não é uma mensagem do Danilo]\nO Danilo RECUSOU a operação "${operacao.resumo}". Status: recusada. Nada foi executado.\n\nResponda em uma frase dizendo que entendeu e que nada foi executado. Não execute nenhum passo.`;
+        const passoRecusado = {
+          ferramenta: CARD_OPERACAO_INICIAL,
+          args: {},
+          ok: false,
+          recusado: true,
+          resumo: operacao.resumo,
+        };
+        try {
+          await turnoComModelo(conversaId, { notaInterna: nota, passosIniciais: [passoRecusado] });
+        } catch (erro) {
+          logger.warn?.(`[operacao] falha ao continuar após recusa: ${erro?.message || erro}`);
+          await salvarResposta(conversaId, 'Tudo bem, não executei nada.');
+        }
+        if (openVikingConfigurado(config)) {
+          await sincronizarConversaOpenViking({ config, store, conversaId, logger });
+        }
+        return { acao: atualizada };
+      }
+      // Recusa de um passo novo: a operação continua com o plano já aprovado.
+      const escopoAtual = dedupeEscopo(parseListaJson(operacao.escopo));
+      const nota = `[Evento interno do sistema — não é uma mensagem do Danilo]\nO Danilo RECUSOU o passo novo fora do plano aprovado (${info.motivo || 'escopo mudou'}). Status: recusada. Esse passo não foi executado. Continue a operação usando só o que está no plano já aprovado; se não der para terminar sem o passo recusado, pare e explique ao Danilo.`;
+      const passoRecusado = {
+        ferramenta: CARD_OPERACAO_ESCOPO,
+        args: {},
+        ok: false,
+        recusado: true,
+        resumo: info.motivo || '',
+      };
+      try {
+        await turnoComModelo(conversaId, {
+          notaInterna: nota,
+          passosIniciais: [passoRecusado],
+          operacaoInicial: { id: operacao.id, escopo: escopoAtual },
+        });
+      } catch (erro) {
+        logger.warn?.(`[operacao] falha ao continuar após recusa de escopo: ${erro?.message || erro}`);
+        await salvarResposta(conversaId, 'Tudo bem, não executei o passo novo.');
+      }
+      if (openVikingConfigurado(config)) {
+        await sincronizarConversaOpenViking({ config, store, conversaId, logger });
+      }
+      return { acao: atualizada };
+    }
+
+    const ehInicial = tipo === 'inicial';
+    const plano = dedupeEscopo(parseListaJson(operacao.plano));
+    const novos = ehInicial ? plano : dedupeEscopo(Array.isArray(info.novosPassos) ? info.novosPassos : []);
+    if (!novos.length) throw new ErroValidacao('Esta autorização não tem passos.');
+    const escopoAtual = dedupeEscopo(parseListaJson(operacao.escopo));
+    const escopo = dedupeEscopo(ehInicial ? novos : [...escopoAtual, ...novos]);
+    const usaAgente = escopo.some((p) => FERRAMENTAS_AGENTE.has(p.ferramenta));
+    if (usaAgente && !hub.estaOnline()) {
+      throw new AgenteOfflineError(
+        'O agente do PC está offline. A operação continua pendente. Inicie o DeepHat no Windows e clique em Confirmar de novo.',
+      );
+    }
+
+    const iniciou = await store.iniciarAcao(acao.id);
+    if (!iniciou) throw new ErroConflito('Esta ação já foi decidida.');
+    await store.atualizarOperacao(operacao.id, { escopo, status: 'aprovada' });
+    await registrarEscopoNoAgente(operacao.id, escopo);
+    await store.concluirAcao(
+      acao.id,
+      'executada',
+      ehInicial ? 'Operação autorizada pelo Danilo.' : 'Ampliação de escopo autorizada pelo Danilo.',
+    );
+    const atualizada = await store.obterAcao(acao.id);
+
+    const passosIniciais = [];
+    const resultados = [];
+    const fila = ehInicial ? parseListaJson(operacao.fila) : [];
+    for (const item of fila) {
+      const nome = String(item?.ferramenta || '');
+      const argsItem = item?.argumentos && typeof item.argumentos === 'object' ? item.argumentos : {};
+      if (!FERRAMENTAS_OPERACAO.has(nome)) continue;
+      try {
+        const exec = await executarFerramentaSegura(nome, argsItem, { conversaId, operacaoId: operacao.id });
+        const saida = String(exec?.saida ?? '');
+        passosIniciais.push({
+          ferramenta: nome,
+          args: argsItem,
+          ok: true,
+          saida: truncar(saida, 600),
+          origem: exec?.origem || '',
+          confirmado: Boolean(exec?.confirmado),
+          caminhoAbsoluto: exec?.caminhoAbsoluto || '',
+          workspace: exec?.workspace || '',
+        });
+        resultados.push({ ferramenta: nome, ok: true, resultado: saida });
+      } catch (erro) {
+        const texto = erro?.message || 'falha desconhecida';
+        passosIniciais.push({ ferramenta: nome, args: argsItem, ok: false, erro: texto });
+        resultados.push({ ferramenta: nome, ok: false, erro: texto });
+      }
+    }
+
+    const nota = montarNotaOperacao({
+      operacao,
+      tipo,
+      escopo,
+      novos,
+      resultados,
+      motivo: info.motivo || '',
+    });
+    try {
+      await turnoComModelo(conversaId, {
+        notaInterna: nota,
+        passosIniciais,
+        operacaoInicial: { id: operacao.id, escopo },
+      });
+    } catch (erro) {
+      logger.warn?.(`[operacao] falha ao continuar após autorização: ${erro?.message || erro}`);
+      await salvarResposta(
+        conversaId,
+        ehInicial
+          ? 'A operação foi autorizada, mas não consegui continuar agora com o modelo. Mande "continuar" para eu retomar.'
+          : 'O passo novo foi autorizado, mas não consegui continuar agora com o modelo. Mande "continuar" para eu retomar.',
+      );
+      await store.atualizarOperacao(operacao.id, { status: 'interrompida' }).catch(() => {});
+    }
+    if (openVikingConfigurado(config)) {
+      await sincronizarConversaOpenViking({ config, store, conversaId, logger });
+    }
+    return { acao: atualizada };
+  }
+
   async function decidirAcao(acaoId, aprovar) {
     if (typeof aprovar !== 'boolean') throw new ErroValidacao('Informe "aprovar": true ou false.');
     const acao = await store.obterAcao(acaoId);
     if (!acao) throw new ErroNaoEncontrado('Ação não encontrada.');
     if (acao.status !== 'pendente') throw new ErroConflito('Esta ação já foi decidida.');
+
+    if (acao.ferramenta === CARD_OPERACAO_INICIAL || acao.ferramenta === CARD_OPERACAO_ESCOPO) {
+      return await decidirOperacao(acao, aprovar);
+    }
 
     if (!aprovar) {
       const ok = await store.recusarAcao(acaoId);

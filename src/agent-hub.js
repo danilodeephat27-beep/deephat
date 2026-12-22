@@ -171,7 +171,7 @@ export function criarHubAgentes({ limiteSaida = LIMITE_SAIDA_PADRAO } = {}) {
     return null;
   }
 
-  function enviarComando(ferramenta, argumentos, { agentId = '', timeoutMs = TEMPO_AGENTE_PADRAO_MS } = {}) {
+  function enviarComando(ferramenta, argumentos, { agentId = '', timeoutMs = TEMPO_AGENTE_PADRAO_MS, operacaoId = '' } = {}) {
     if (parado) return Promise.reject(new AgenteOfflineError('O servidor está encerrando.'));
     const agente = selecionarAgente(agentId);
     if (!agente) return Promise.reject(new AgenteOfflineError());
@@ -182,6 +182,7 @@ export function criarHubAgentes({ limiteSaida = LIMITE_SAIDA_PADRAO } = {}) {
         agenteId: agente.id,
         ferramenta,
         argumentos: argumentos && typeof argumentos === 'object' ? argumentos : {},
+        operacaoId: typeof operacaoId === 'string' ? operacaoId : '',
         aoResolver: null,
       };
       const timer = setTimeout(() => {
@@ -206,7 +207,13 @@ export function criarHubAgentes({ limiteSaida = LIMITE_SAIDA_PADRAO } = {}) {
         resolve(resultado);
       };
       comandos.set(id, comando);
-      agente.queue.push({ tipo: 'comando', id, ferramenta, argumentos: comando.argumentos });
+      agente.queue.push({
+        tipo: 'comando',
+        id,
+        ferramenta,
+        argumentos: comando.argumentos,
+        ...(comando.operacaoId ? { operacaoId: comando.operacaoId } : {}),
+      });
       acordar(agente);
     });
   }

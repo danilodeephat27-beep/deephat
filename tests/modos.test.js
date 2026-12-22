@@ -161,12 +161,29 @@ test('modo projeto: vários passos no PC, progresso real no contexto e resumo se
   const handler = (body) => {
     const ultima = body.messages[body.messages.length - 1];
     const tools = body.messages.filter((m) => m.role === 'tool').length;
+    if (ultima.role === 'user' && /^\[Evento interno/.test(ultima.content || '')) {
+      return ferramenta('escrever_arquivo', { caminho: 'nota.txt', conteudo: 'oi' }, { id: 'c_escrever' });
+    }
+    if (ultima.role === 'user' && !ehProgresso(ultima)) {
+      return ferramenta(
+        'autorizar_operacao',
+        {
+          resumo: 'Criar e conferir nota.txt',
+          passos: [
+            { ferramenta: 'escrever_arquivo', caminho: 'nota.txt' },
+            { ferramenta: 'ler_arquivo', caminho: 'nota.txt' },
+            { ferramenta: 'executar_comando', comando: 'echo ok' },
+          ],
+        },
+        { id: 'c_autorizar' },
+      );
+    }
     if (ultima.role === 'tool' || ehProgresso(ultima)) {
       if (tools === 1) return ferramenta('ler_arquivo', { caminho: 'nota.txt' }, { id: 'c_ler' });
       if (tools === 2) return ferramenta('executar_comando', { comando: 'echo ok' }, { id: 'c_cmd' });
       return texto('Feito e confirmado: criei e li nota.txt e rodei echo ok. Não confirmado ou falhou: nada.');
     }
-    return ferramenta('escrever_arquivo', { caminho: 'nota.txt', conteudo: 'oi' }, { id: 'c_escrever' });
+    return texto('ok');
   };
   const amb = await criarAmbiente({ handler, env: { SUMMARY_EVERY: '1000' } });
   let agente = null;
@@ -189,6 +206,13 @@ test('modo projeto: vários passos no PC, progresso real no contexto e resumo se
 
     r = await cliente.post(`/api/conversas/${conv}/mensagens`, { conteudo: 'Crie nota.txt e confira' });
     assert.equal(r.status, 200);
+    let card = r.dados.acoes.find((a) => a.status === 'pendente');
+    assert.ok(card, 'a operação pede autorização uma vez no começo');
+    assert.equal(card.ferramenta, 'autorizar_operacao');
+    assert.equal(card.argumentos.passos.length, 3);
+    assert.equal(agente.comandos.length, 0, 'nada executa antes do sim');
+    r = await cliente.post(`/api/acoes/${card.id}/decidir`, { aprovar: true });
+    assert.equal(r.status, 200);
     const ultima = r.dados.mensagens.at(-1);
     assert.match(ultima.conteudo, /Feito e confirmado/);
     assert.match(ultima.resumo, /^\*\*Resumo da tarefa\*\*/);
@@ -202,8 +226,8 @@ test('modo projeto: vários passos no PC, progresso real no contexto e resumo se
     );
     const primeira = amb.fake.chamadas[0].body.messages[0].content;
     assert.match(primeira, /## Modo projeto \(ativo nesta conversa\)/);
-    const progresso = amb.fake.chamadas[1].body.messages.at(-1);
-    assert.ok(ehProgresso(progresso), 'o modelo recebe a lista de progresso do modo projeto');
+    const progresso = amb.fake.chamadas.map((c) => c.body.messages.at(-1)).find(ehProgresso);
+    assert.ok(progresso, 'o modelo recebe a lista de progresso do modo projeto');
     assert.match(progresso.content, /Passos usados: 1 de 30/);
     assert.match(progresso.content, /Feito e confirmado: Criar ou alterar o arquivo nota\.txt no PC/);
     assert.match(progresso.content, /Não confirmado ou falhou: nada até agora/);
@@ -217,11 +241,27 @@ test('modo projeto: passo que falha aparece em "Não confirmado ou falhou" e nã
   const handler = (body) => {
     const ultima = body.messages[body.messages.length - 1];
     const tools = body.messages.filter((m) => m.role === 'tool').length;
+    if (ultima.role === 'user' && /^\[Evento interno/.test(ultima.content || '')) {
+      return ferramenta('listar_arquivos', { caminho: '.' }, { id: 'c_listar' });
+    }
+    if (ultima.role === 'user' && !ehProgresso(ultima)) {
+      return ferramenta(
+        'autorizar_operacao',
+        {
+          resumo: 'Listar e ler sumiu.txt',
+          passos: [
+            { ferramenta: 'listar_arquivos', caminho: '.' },
+            { ferramenta: 'ler_arquivo', caminho: 'sumiu.txt' },
+          ],
+        },
+        { id: 'c_autorizar' },
+      );
+    }
     if (ultima.role === 'tool' || ehProgresso(ultima)) {
       if (tools === 1) return ferramenta('ler_arquivo', { caminho: 'sumiu.txt' }, { id: 'c_falha' });
       return texto('Não confirmado ou falhou: não consegui ler sumiu.txt.');
     }
-    return ferramenta('listar_arquivos', { caminho: '.' }, { id: 'c_listar' });
+    return texto('ok');
   };
   const amb = await criarAmbiente({ handler, env: { SUMMARY_EVERY: '1000' } });
   let agente = null;
@@ -240,6 +280,10 @@ test('modo projeto: passo que falha aparece em "Não confirmado ou falhou" e nã
     await esperar(() => agenteOnline(cliente));
     await cliente.post(`/api/conversas/${conv}/mensagens`, { conteudo: 'modo projeto' });
     r = await cliente.post(`/api/conversas/${conv}/mensagens`, { conteudo: 'Leia sumiu.txt' });
+    assert.equal(r.status, 200);
+    const card = r.dados.acoes.find((a) => a.status === 'pendente');
+    assert.ok(card, 'a operação pede autorização uma vez no começo');
+    r = await cliente.post(`/api/acoes/${card.id}/decidir`, { aprovar: true });
     assert.equal(r.status, 200);
     const ultima = r.dados.mensagens.at(-1);
     assert.match(ultima.resumo, /- \*\*Feito e confirmado:\*\* Listar os arquivos de \. no PC/);
@@ -261,7 +305,14 @@ test('modo projeto: passo que falha aparece em "Não confirmado ou falhou" e nã
 test('modo projeto: ao chegar no limite configurável avisa e não inventa conclusão', async () => {
   const handler = (body) => {
     const ultima = body.messages[body.messages.length - 1];
-    if (ultima.role === 'tool' || ehProgresso(ultima)) {
+    if (ultima.role === 'user' && !/^\[Evento interno/.test(ultima.content || '') && !ehProgresso(ultima)) {
+      return ferramenta(
+        'autorizar_operacao',
+        { resumo: 'Listar arquivos', passos: [{ ferramenta: 'listar_arquivos', caminho: '.' }] },
+        { id: 'c_autorizar' },
+      );
+    }
+    if (ultima.role === 'tool' || ehProgresso(ultima) || /^\[Evento interno/.test(ultima.content || '')) {
       const n = body.messages.filter((m) => m.role === 'tool').length;
       return ferramenta('listar_arquivos', { caminho: '.' }, { id: `c_${n}` });
     }
@@ -281,6 +332,10 @@ test('modo projeto: ao chegar no limite configurável avisa e não inventa concl
     await esperar(() => agenteOnline(cliente));
     await cliente.post(`/api/conversas/${conv}/mensagens`, { conteudo: 'modo projeto' });
     r = await cliente.post(`/api/conversas/${conv}/mensagens`, { conteudo: 'Tarefa sem fim' });
+    assert.equal(r.status, 200);
+    const card = r.dados.acoes.find((a) => a.status === 'pendente');
+    assert.ok(card, 'a operação pede autorização uma vez no começo');
+    r = await cliente.post(`/api/acoes/${card.id}/decidir`, { aprovar: true });
     assert.equal(r.status, 200);
     const ultima = r.dados.mensagens.at(-1);
     assert.match(ultima.conteudo, /limite de 3 passos do modo projeto sem chegar ao fim/);

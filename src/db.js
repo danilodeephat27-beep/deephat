@@ -48,6 +48,18 @@ const SCHEMA = [
     decidida_em INTEGER
   )`,
   `CREATE INDEX IF NOT EXISTS idx_acoes_conversa ON acoes(conversa_id, criada_em)`,
+  `CREATE TABLE IF NOT EXISTS operacoes (
+    id TEXT PRIMARY KEY,
+    conversa_id TEXT NOT NULL,
+    resumo TEXT NOT NULL,
+    plano TEXT NOT NULL,
+    escopo TEXT NOT NULL,
+    fila TEXT NOT NULL,
+    status TEXT NOT NULL,
+    criada_em INTEGER NOT NULL,
+    atualizada_em INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_operacoes_conversa ON operacoes(conversa_id, criada_em)`,
   `CREATE TABLE IF NOT EXISTS anexos (
     id TEXT PRIMARY KEY,
     conversa_id TEXT,
@@ -237,6 +249,7 @@ export async function abrirBanco(config) {
       await run("DELETE FROM memorias WHERE origem_conversa_id = ? AND tipo = 'resumo'", [id]);
       await run('DELETE FROM anexos WHERE conversa_id = ?', [id]);
       await run('DELETE FROM acoes WHERE conversa_id = ?', [id]);
+      await run('DELETE FROM operacoes WHERE conversa_id = ?', [id]);
       await run('DELETE FROM mensagens WHERE conversa_id = ?', [id]);
       const r = await run('DELETE FROM conversas WHERE id = ?', [id]);
       return r.mudancas > 0;
@@ -436,6 +449,38 @@ export async function abrirBanco(config) {
         ts,
         id,
       ]);
+    },
+
+    // ----------------------------------------------------------- operações
+    // Autorização por operação (modos projeto e executar): o plano aprovado
+    // uma vez vale para todos os passos da operação, até algo sair do escopo.
+    async criarOperacao({ conversaId, resumo, plano, fila = [], ts = agoraMs() }) {
+      const id = randomUUID();
+      await run(
+        `INSERT INTO operacoes (id, conversa_id, resumo, plano, escopo, fila, status, criada_em, atualizada_em)
+         VALUES (?, ?, ?, ?, '[]', ?, 'pendente', ?, ?)`,
+        [id, conversaId, String(resumo || ''), JSON.stringify(plano ?? []), JSON.stringify(fila ?? []), ts, ts],
+      );
+      return get('SELECT * FROM operacoes WHERE id = ?', [id]);
+    },
+    async obterOperacao(id) {
+      return get('SELECT * FROM operacoes WHERE id = ?', [id]);
+    },
+    async atualizarOperacao(id, { plano, escopo, fila, status, ts = agoraMs() } = {}) {
+      const atual = await get('SELECT * FROM operacoes WHERE id = ?', [id]);
+      if (!atual) return null;
+      await run(
+        'UPDATE operacoes SET plano = ?, escopo = ?, fila = ?, status = ?, atualizada_em = ? WHERE id = ?',
+        [
+          plano !== undefined ? JSON.stringify(plano) : atual.plano,
+          escopo !== undefined ? JSON.stringify(escopo) : atual.escopo,
+          fila !== undefined ? JSON.stringify(fila) : atual.fila,
+          status !== undefined ? status : atual.status,
+          ts,
+          id,
+        ],
+      );
+      return get('SELECT * FROM operacoes WHERE id = ?', [id]);
     },
   };
 }

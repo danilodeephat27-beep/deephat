@@ -1115,8 +1115,9 @@ function criarCartaoAcao(acao) {
   card.dataset.acaoId = acao.id;
 
   const topo = criar('div', 'acao-topo');
+  const ehCardOperacao = acao.ferramenta === 'autorizar_operacao' || acao.ferramenta === 'ampliar_escopo';
   const rotulos = {
-    pendente: 'Confirmação necessária',
+    pendente: ehCardOperacao ? 'Autorização da operação' : 'Confirmação necessária',
     executando: 'Executando',
     executada: 'Executada',
     falhou: 'Falhou',
@@ -1126,6 +1127,19 @@ function criarCartaoAcao(acao) {
   topo.appendChild(criar('span', 'acao-rotulo', acao.rotulo || acao.ferramenta));
   card.appendChild(topo);
   card.appendChild(criar('p', 'acao-desc', acao.descricao));
+
+  // Plano da operação (modos projeto e executar): mostra de uma vez o que
+  // será feito para o Danilo autorizar a operação inteira.
+  const passosCard = Array.isArray(acao.argumentos?.passos) ? acao.argumentos.passos : [];
+  if (passosCard.length) {
+    const lista = document.createElement('ul');
+    lista.className = 'acao-passos';
+    for (const passo of passosCard) {
+      const item = criar('li', '', passo?.descricao || passo?.alvo || passo?.ferramenta || '');
+      lista.appendChild(item);
+    }
+    card.appendChild(lista);
+  }
 
   if (acao.argumentos && Object.keys(acao.argumentos).length) {
     const detalhes = document.createElement('details');
@@ -1187,8 +1201,8 @@ function criarCartaoAcao(acao) {
   const icones = { executada: '✓', falhou: '✕', recusada: '—' };
   statusLinha.appendChild(criar('span', '', icones[acao.status] || '•'));
   const textos = {
-    executada: 'Ação executada.',
-    falhou: 'A ação falhou.',
+    executada: ehCardOperacao ? 'Operação autorizada.' : 'Ação executada.',
+    falhou: ehCardOperacao ? 'A autorização falhou.' : 'A ação falhou.',
     recusada: 'Recusada. Nada foi executado.',
   };
   statusLinha.appendChild(criar('span', '', textos[acao.status] || acao.status));

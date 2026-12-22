@@ -1,5 +1,33 @@
 # Relatório — DeepHat
 
+## Peça 10 — Autorização uma vez por operação (site e agente do PC)
+
+### O que foi feito
+
+- **Site/servidor**: nos modos **projeto** e **executar**, cada tarefa vira uma operação com autorização única. Nova ferramenta `autorizar_operacao` (enviada ao modelo só nesses modos; `DEFINICOES_FERRAMENTAS` continua com 12 ferramentas no modo normal) recebe `resumo` e a lista completa de passos (ferramenta + alvo). O site grava a operação na nova tabela `operacoes` (plano, escopo aprovado, fila e status) e cria um card `autorizar_operacao` com o plano em linguagem simples. Depois do **sim**, o escopo aprovado vale para todos os passos: apagar, instalar e comandos do plano executam sem novo card. Se um passo sair do escopo (outro arquivo, outra pasta, outro comando, alvo não previsto), o site para antes de executar e cria um card `ampliar_escopo` explicando o que mudou; só depois de outro **sim** o passo entra no escopo. Recusar no começo cancela a operação; recusar a ampliação mantém o plano antigo. Se o modelo não chamar `autorizar_operacao` e emitir uma ferramenta do PC direto, o site monta a operação com os passos emitidos, mostra o card e, depois do **sim**, executa esses passos e continua o turno.
+- **Agente Go 1.4.0**: novo comando `autorizar_operacao` guarda no PC o escopo aprovado (lista de `ferramenta|alvo`) e `encerrar_operacao` apaga esse escopo; os comandos de passo levam `operacaoId` e o agente recusa com erro claro qualquer passo fora do escopo ou de operação desconhecida, sem executar nada. A regra de alvo é a mesma do site (caminho normalizado, comando com espaços normalizados, pacote `gerenciador:pacote`). No modo normal, sem `operacaoId`, o agente continua igual.
+- **Interface**: o card de operação mostra a lista de passos do plano (`ul.acao-passos`), com rótulo "Autorização da operação" e status "Operação autorizada"; o card de mudança de escopo mostra o motivo e só o passo novo.
+- **Prompt e testes**: blocos dos modos projeto e executar e a seção de tarefa completa explicam a autorização por operação e a regra de parar quando o escopo muda; `tests/operacao.test.js` (4 testes novos) cobre pede uma vez, vários passos com uma autorização só nos dois modos, mudança de escopo e recusa; `agent/operacao_test.go` cobre o escopo no agente; `tests/e2e-operacao-agente-real.mjs` roda o fluxo com o agente Linux real; `tests/modos.test.js` foi ajustado aos três testes de modo projeto que agora confirmam a operação uma vez.
+- **Pacote Windows**: `agent/DeepHatAgent.exe`, `agent/bin/deephat-linux` e `dist/DeepHatAgent-windows.zip` recompilados na versão **1.4.0**; `agent/LEIA-ME.txt`, README (seção 19) e este relatório atualizados.
+
+### O que foi testado aqui
+
+- `npm test`: **151 testes, 151 passaram, 0 falharam** (147 antigos + 4 novos de `operacao`). Os antigos continuam passando (card por ação no modo normal, auto-melhoria, anexos, pesquisa, modos, tarefa completa, dois cérebros, etc.).
+- Testes Go (`go vet ./...` e `go test -count=1 ./...`): passaram, incluindo `agent/operacao_test.go` (passo dentro do escopo executa; outro arquivo, outra pasta, operação desconhecida e comando diferente recusam sem executar; encerrar operação apaga o escopo; ferramenta fora da lista falha; modo normal sem `operacaoId` segue igual).
+- Ponta a ponta: `tests/e2e-operacao-agente-real.mjs` com o **agente Linux real 1.4.0** + servidor DeepHat real: um card de operação, um **sim**, três passos executados de verdade (escrever, ler e apagar o arquivo), agente recebendo `autorizar_operacao` e os passos com o id da operação; `tests/e2e-agente-real.mjs` (modo normal) continuou passando.
+
+### O que NÃO foi testado aqui
+
+- O agente no PC Windows do Danilo (`DeepHatAgent.exe`) e o instalador não rodaram nesta máquina Linux; o binário Linux equivalente (mesmo código Go) foi testado de ponta a ponta.
+- O card no navegador (lista do plano e texto de escopo mudou) não foi visto ao vivo; o HTML/JS/CSS foi só conferido no código.
+- O modelo real (Qwen4) cumprindo o prompt de chamar `autorizar_operacao` no começo não foi observado ao vivo; o fluxo foi provado com modelo falso, e há o caminho de reserva se o modelo chamar uma ferramenta do PC direto.
+
+### O que o Danilo precisa fazer
+
+1. No PC, baixar `dist/DeepHatAgent-windows.zip` (agente **1.4.0**) e rodar `instalar.bat` de novo por cima da instalação atual (mesmo servidor, token e pasta). O instalador reinicia o agente.
+2. Abrir https://deephat.onrender.com (o site precisa do deploy desta peça, feito no `main`) e confirmar **Agente online**.
+3. Testar no modo projeto/executar: pedir uma tarefa de vários passos, conferir um único card com o plano, confirmar uma vez e ver os passos rodarem; depois pedir algo fora do plano e conferir que o DeepHat para e pede autorização de novo explicando o que mudou.
+
 ## Peça 9 — Dois cérebros: Qwen4 na nuvem e DeepHat-V1-7B no PC
 
 ### O que foi feito

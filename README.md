@@ -2,7 +2,7 @@
 
 Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e defensiva) e DevOps**. Conversa em português do Brasil, lembra do que é importante entre conversas e executa comandos e ferramentas no PC do Danilo por meio de um agente leve. Usa só serviços gratuitos.
 
-> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120), peça 5 (OCR de imagens, Word e Excel, 130/130), peça 6 (modos normal, projeto e executar, 138/138), peça 7 (teste do DeepHat-V1-7B contra o Qwen no Kaggle, 144/144), peça 8 (publicado no ar: GitHub, Turso e Render free — https://deephat.onrender.com) e peça 9 (dois cérebros: Qwen4 na nuvem e DeepHat-V1-7B no PC pelo agente, 147/147 + testes Go e ponta a ponta com o agente Linux real; seção 18). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub, o OCR real e o deploy no Render com Turso foram rodados aqui. O instalador do Windows, o OpenViking e o notebook no Kaggle ficam para o Danilo. O DeepHat-V1-7B real (4,68 GB, com GPU ou CPU) não foi baixado nem rodado nesta máquina; o fluxo local foi testado com llama-server falso e com o agente real em Linux.
+> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120), peça 5 (OCR de imagens, Word e Excel, 130/130), peça 6 (modos normal, projeto e executar, 138/138), peça 7 (teste do DeepHat-V1-7B contra o Qwen no Kaggle, 144/144), peça 8 (publicado no ar: GitHub, Turso e Render free — https://deephat.onrender.com) peça 9 (dois cérebros: Qwen4 na nuvem e DeepHat-V1-7B no PC pelo agente, seção 18) e peça 10 (autorização uma vez por operação nos modos projeto e executar, 151/151 + testes Go e ponta a ponta com o agente Linux real; seção 19). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub, o OCR real e o deploy no Render com Turso foram rodados aqui. O instalador do Windows, o OpenViking e o notebook no Kaggle ficam para o Danilo. O DeepHat-V1-7B real (4,68 GB, com GPU ou CPU) não foi baixado nem rodado nesta máquina; o fluxo local foi testado com llama-server falso e com o agente real em Linux.
 
 ## O que está nesta base
 
@@ -553,10 +553,11 @@ O notebook e o modelo **não foram rodados aqui** (não há GPU nesta máquina).
 6. **Ligar o OpenViking (opcional):** ele precisa de um lugar com disco que não seja o Render free (PC do Danilo ou VPS); veja a seção 12.
 7. **Testar de verdade** com um modelo real: conversa, listar arquivos, ação com confirmação, tela Memória, uma pergunta que use a pesquisa na web e outra que use a pesquisa no GitHub (confira se os links das fontes e a licença aparecem na resposta).
 8. **Testar os anexos novos:** mandar um print de tela (PNG/JPG) e conferir se o modelo usa o texto do OCR e avisa que pode ter erros; anexar um `.docx` e um `.xlsx` e conferir se o texto e as abas aparecem na resposta. No Render free, ver se o OCR responde dentro do tempo; se demorar, seguir a seção 4 (imagem menor/print).
-9. **Testar os modos novos:** mandar `modo projeto`, ver a pílula mudar no topo e pedir uma tarefa de vários passos no PC; mandar `modo executar` e pedir um comando curto; mandar `modo normal` para voltar. Conferir se o resumo separa "Feito e confirmado" de "Não confirmado ou falhou" e se uma ação destrutiva no modo executar ainda pede confirmação.
+9. **Testar os modos novos:** mandar `modo projeto`, ver a pílula mudar no topo e pedir uma tarefa de vários passos no PC; mandar `modo executar` e pedir um comando curto; mandar `modo normal` para voltar. Conferir se o resumo separa "Feito e confirmado" de "Não confirmado ou falhou", se a operação pede autorização uma vez no começo, se os passos rodam sem pedir de novo e se algo fora do plano (outro arquivo/pasta/comando) para e pede autorização outra vez (seção 19).
 10. **Opcional — testar o DeepHat-V1-7B no Kaggle:** subir `kaggle/deephat-teste.ipynb`, ligar GPU T4 x2 e Internet, rodar tudo, baixar `respostas.csv` e rodar `node scripts/comparar-respostas.js respostas.csv`. Ler a tabela e o resumo antes de decidir qualquer troca de modelo (seção 15).
 11. **Opcional:** criar um `GITHUB_TOKEN` só de leitura pública no GitHub e colocar no Render para liberar a busca de código em qualquer repositório e aumentar o limite grátis. Sem ele, a pesquisa no GitHub já funciona para repositórios, detalhes e código dentro de um repositório informado.
-12. **Ativar o DeepHat-V1-7B no PC (peça 9):** instalar o agente v1.3.0 no Windows com o PC ligado, selecionar **DeepHat-V1-7B (PC ligado)** no modo normal, esperar o download único (~4,68 GB + llama.cpp) e testar. Precisa de 8 GB de RAM no mínimo (16 GB recomendado) e ~6 GB de disco livre; veja a seção 18.
+12. **Ativar o DeepHat-V1-7B no PC (peça 9):** instalar o agente v1.4.0 no Windows com o PC ligado, selecionar **DeepHat-V1-7B (PC ligado)** no modo normal, esperar o download único (~4,68 GB + llama.cpp) e testar. Precisa de 8 GB de RAM no mínimo (16 GB recomendado) e ~6 GB de disco livre; veja a seção 18.
+13. **Atualizar o agente para v1.4.0 (peça 10):** no PC, baixar `dist/DeepHatAgent-windows.zip` e rodar `instalar.bat` de novo por cima da instalação atual; depois pedir uma tarefa no modo projeto ou executar e conferir o card único de autorização da operação. Sem reinstalar, o site já usa a autorização por operação, mas a conferência extra no PC só vale com o agente 1.4.0; veja a seção 19.
 
 Detalhes do que foi feito e testado estão em [RELATORIO.md](RELATORIO.md).
 
@@ -616,3 +617,31 @@ Variáveis opcionais no PC, antes de iniciar o agente: `DEEPHAT_LOCAL_MODEL_PATH
 - Sem GPU, a resposta em CPU é mais lenta; com 8 GB de RAM o contexto fica apertado. O agente usa contexto de 8192 tokens e o servidor limita o prompt a 9000 caracteres e 8 mensagens.
 - Se o download corromper, apague o `.gguf`/`.part` em `%LOCALAPPDATA%\DeepHatAgent\modelos` e ative de novo.
 - O desinstalador apaga `%LOCALAPPDATA%\DeepHatAgent` inteiro, incluindo o modelo baixado; a pasta de trabalho continua intacta.
+
+---
+## 19. Autorização uma vez por operação (peça 10)
+
+Nos modos **projeto** e **executar**, o DeepHat agora pede autorização **uma vez no começo da operação**, e não a cada passo.
+
+### Como funciona
+
+1. No começo da tarefa, o modelo chama a ferramenta `autorizar_operacao` com um resumo e a lista completa dos passos (ferramenta + alvo: arquivo, pasta, comando ou pacote). O site mostra um card com o plano em linguagem simples.
+2. Depois do **sim**, o site executa todos os passos daquele plano até o fim, inclusive apagar e instalar, sem pedir autorização de novo a cada comando.
+3. Se aparecer algo fora do plano aprovado (outro arquivo, outra pasta, outro comando, apagar um dado não previsto), o site para **antes** de executar esse passo e cria um novo card explicando o que mudou. Só depois de outro **sim** aquele passo novo entra no escopo.
+4. Recusar no começo cancela a operação e nada é executado. Recusar a mudança de escopo mantém só o plano já aprovado.
+5. O **modo normal** continua como antes: cada ação destrutiva pede confirmação no seu próprio card.
+
+No **agente 1.4.0**, o PC também confere o escopo: o site envia o plano aprovado no comando `autorizar_operacao` e marca cada passo com o id da operação; se chegar um passo fora do escopo, o agente recusa e nada é executado no PC. Ao terminar a operação, o site envia `encerrar_operacao` e o agente apaga aquele escopo.
+
+### Testes e limitações
+
+- `npm test`: **151 testes, 151 passaram, 0 falharam** (147 antigos + 4 novos de `tests/operacao.test.js`). Os novos cobrem: pede uma vez no começo e executa vários passos (inclusive apagar) com uma autorização só nos modos projeto e executar; pede de novo explicando o que mudou quando o alvo fica fora do plano; recusar no começo não executa nada.
+- Testes Go (`go vet ./...`, `go test -count=1 ./...`): passaram, incluindo `agent/operacao_test.go` (escopo dentro/fora, outra pasta, operação desconhecida, encerrar operação, ferramenta inválida e comando diferente).
+- Ponta a ponta com o **agente Linux real** (`node tests/e2e-operacao-agente-real.mjs`) e o `tests/e2e-agente-real.mjs` (modo normal): passaram.
+- O agente no PC do Danilo e o card no navegador não foram testados ao vivo nesta máquina; a conferência de escopo no Windows real e o instalador ficam para ele.
+
+### O que o Danilo precisa fazer
+
+1. O site precisa do deploy desta peça no Render (feito no `main`; veja o commit no fim). Basta abrir https://deephat.onrender.com e, se o Render free estiver dormindo, esperar acordar.
+2. No PC, baixar `dist/DeepHatAgent-windows.zip` (**agente 1.4.0**) e rodar `instalar.bat` de novo por cima da instalação atual. O instalador reinicia o agente; não precisa mexer no token nem na pasta de trabalho.
+3. Testar: mandar `modo projeto` (ou `modo executar`), pedir uma tarefa de vários passos e conferir que aparece **um** card de autorização com o plano; clicar em **Confirmar** uma vez e ver os passos rodarem sem novos cards; pedir algo fora do plano e conferir que o DeepHat para e pede autorização de novo explicando o que mudou.

@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-const versaoAgente = "1.3.0"
+const versaoAgente = "1.4.0"
 
 const (
 	intervaloMinimoReconexao = 1 * time.Second
@@ -54,6 +54,9 @@ type Comando struct {
 	ID         string                     `json:"id"`
 	Ferramenta string                     `json:"ferramenta"`
 	Argumentos map[string]json.RawMessage `json:"argumentos"`
+	// OperacaoID liga o comando a uma operação autorizada no chat. Quando
+	// presente, o agente só executa o passo se ele estiver no escopo aprovado.
+	OperacaoID string `json:"operacaoId,omitempty"`
 }
 
 type Resultado struct {

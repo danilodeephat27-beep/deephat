@@ -1302,6 +1302,17 @@ button {
   overflow-wrap: anywhere;
 }
 
+.acao-passos {
+  margin: 0 0 10px 18px;
+  padding: 0;
+  font-size: 0.92rem;
+}
+
+.acao-passos li {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+
 .acao-detalhes {
   margin: 0 0 9px;
 }

@@ -247,6 +247,120 @@ export const DEFINICOES_FERRAMENTAS = [
   },
 ];
 
+// Ferramentas do PC que entram no plano de uma operação (modos projeto e
+// executar). A autorização vale para a operação inteira; qualquer passo fora
+// do plano aprovado para e pede autorização de novo.
+export const FERRAMENTAS_OPERACAO = new Set([
+  'executar_comando',
+  'ler_arquivo',
+  'listar_arquivos',
+  'escrever_arquivo',
+  'apagar_arquivo',
+  'instalar_pacote',
+]);
+
+export const DEFINICAO_AUTORIZAR_OPERACAO = {
+  type: 'function',
+  function: {
+    name: 'autorizar_operacao',
+    description:
+      'Pede ao Danilo UMA autorização para a operação inteira nos modos projeto e executar. Chame no começo da tarefa, antes de qualquer ferramenta do PC, com o plano completo: resumo e todos os passos com ferramenta e alvo (caminho, comando, pacote). Depois que o Danilo confirmar, execute todos os passos do plano sem pedir de novo. Se precisar de algo fora do plano (outro alvo, outra pasta, outro comando, apagar algo não previsto), pare: o sistema cria um novo pedido explicando o que mudou.',
+    parameters: obj(
+      {
+        resumo: { type: 'string', description: 'Frase curta e simples, em português, dizendo o que a operação vai fazer.' },
+        passos: {
+          type: 'array',
+          description: 'Lista completa dos passos que a operação vai executar (1 a 30).',
+          items: obj(
+            {
+              ferramenta: {
+                type: 'string',
+                enum: ['executar_comando', 'ler_arquivo', 'listar_arquivos', 'escrever_arquivo', 'apagar_arquivo', 'instalar_pacote'],
+                description: 'Ferramenta do passo.',
+              },
+              resumo: { type: 'string', description: 'Opcional: frase curta do que o passo faz.' },
+              caminho: {
+                type: 'string',
+                description: 'Para ler_arquivo, listar_arquivos, escrever_arquivo e apagar_arquivo: caminho relativo à pasta de trabalho.',
+              },
+              comando: { type: 'string', description: 'Para executar_comando: o comando completo.' },
+              gerenciador: { type: 'string', enum: GERENCIADORES, description: 'Para instalar_pacote: winget, pip, npm ou choco.' },
+              pacote: { type: 'string', description: 'Para instalar_pacote: nome ou ID do pacote.' },
+            },
+            ['ferramenta'],
+          ),
+        },
+      },
+      ['resumo', 'passos'],
+    ),
+  },
+};
+
+function normalizarCaminhoAlvo(caminho) {
+  const p = String(caminho ?? '').trim().replace(/\\/g, '/');
+  if (!p) return '.';
+  const partes = [];
+  for (const parte of p.split('/')) {
+    if (!parte || parte === '.') continue;
+    if (parte === '..') {
+      if (partes.length && partes[partes.length - 1] !== '..') partes.pop();
+      else partes.push('..');
+    } else {
+      partes.push(parte);
+    }
+  }
+  return partes.length ? partes.join('/') : '.';
+}
+
+export function normalizarAlvoCaminho(caminho) {
+  return normalizarCaminhoAlvo(caminho);
+}
+
+// Alvo de um passo: o que a autorização cobre. Mesma regra no site e no agente.
+export function alvoDoPasso(ferramenta, args = {}) {
+  switch (ferramenta) {
+    case 'executar_comando':
+      return String(args.comando ?? '').replace(/\s+/g, ' ').trim();
+    case 'ler_arquivo':
+    case 'escrever_arquivo':
+    case 'apagar_arquivo':
+    case 'listar_arquivos':
+      return normalizarCaminhoAlvo(args.caminho || '.');
+    case 'instalar_pacote':
+      return `${String(args.gerenciador || '').toLowerCase()}:${String(args.pacote || '').trim()}`;
+    default:
+      return '';
+  }
+}
+
+export function descricaoPassoOperacao(ferramenta, args = {}) {
+  const caminho = String(args.caminho || '.').trim() || '.';
+  switch (ferramenta) {
+    case 'executar_comando': {
+      const comando = String(args.comando || '');
+      return `Executar no PC: ${comando.length > 160 ? `${comando.slice(0, 160)}…` : comando}`;
+    }
+    case 'ler_arquivo':
+      return `Ler o arquivo ${caminho} no PC`;
+    case 'listar_arquivos':
+      return `Listar os arquivos de ${caminho} no PC`;
+    case 'escrever_arquivo':
+      return `Criar ou alterar o arquivo ${caminho} no PC`;
+    case 'apagar_arquivo':
+      return `Apagar o arquivo ${caminho} no PC`;
+    case 'instalar_pacote':
+      return `Instalar o pacote ${String(args.pacote || '')} no PC (usando ${String(args.gerenciador || '')})`;
+    default:
+      return rotuloFerramenta(ferramenta);
+  }
+}
+
+export function passoDentroDoEscopo(ferramenta, args, escopo = []) {
+  if (!FERRAMENTAS_OPERACAO.has(ferramenta)) return true;
+  const alvo = alvoDoPasso(ferramenta, args);
+  return (Array.isArray(escopo) ? escopo : []).some((p) => p && p.ferramenta === ferramenta && p.alvo === alvo);
+}
+
 // Regras de quais arquivos a auto-melhoria pode alterar. O modelo NÃO pode
 // mexer em testes, dependências nem arquivos de deploy, para não conseguir
 // "passar" nos testes enfraquecendo-os ou mudando o jeito de rodar.
@@ -367,6 +481,54 @@ export function validarArgumentos(nome, args) {
         throw new Error('Modo inválido. Use normal, projeto ou executar.');
       }
       return { modo };
+    }
+    case 'autorizar_operacao': {
+      const resumo = textoObrigatorio(a.resumo, 'resumo', 300);
+      if (!Array.isArray(a.passos) || a.passos.length === 0) {
+        throw new Error('Informe pelo menos um passo em "passos" no plano da operação.');
+      }
+      if (a.passos.length > 30) throw new Error('Plano com passos demais (limite de 30 passos).');
+      const vistos = new Set();
+      const passos = [];
+      a.passos.forEach((item, indice) => {
+        const p = item && typeof item === 'object' && !Array.isArray(item) ? item : {};
+        const ferramenta = String(p.ferramenta || '').trim();
+        if (!FERRAMENTAS_OPERACAO.has(ferramenta)) {
+          throw new Error(
+            `Passo ${indice + 1}: ferramenta inválida para o plano da operação (${ferramenta || 'vazia'}). Use executar_comando, ler_arquivo, listar_arquivos, escrever_arquivo, apagar_arquivo ou instalar_pacote.`,
+          );
+        }
+        let argsPasso;
+        if (ferramenta === 'executar_comando') {
+          argsPasso = { comando: textoObrigatorio(p.comando, 'comando', 8000) };
+        } else if (ferramenta === 'instalar_pacote') {
+          const gerenciador = String(p.gerenciador || '').toLowerCase();
+          if (!GERENCIADORES.includes(gerenciador)) {
+            throw new Error(`Passo ${indice + 1}: gerenciador inválido. Use winget, pip, npm ou choco.`);
+          }
+          const pacote = textoObrigatorio(p.pacote, 'pacote', 200);
+          if (!/^[A-Za-z0-9._@/+:=\-\[\]]+$/.test(pacote)) {
+            throw new Error(`Passo ${indice + 1}: nome de pacote inválido. Use apenas letras, números e . _ @ / + : = - [ ].`);
+          }
+          argsPasso = { gerenciador, pacote };
+        } else if (ferramenta === 'listar_arquivos') {
+          argsPasso = { caminho: typeof p.caminho === 'string' && p.caminho.trim() ? p.caminho.trim().slice(0, 500) : '.' };
+        } else {
+          argsPasso = { caminho: textoObrigatorio(p.caminho, 'caminho', 500) };
+        }
+        const alvo = alvoDoPasso(ferramenta, argsPasso);
+        const chave = `${ferramenta}|${alvo}`;
+        if (vistos.has(chave)) return;
+        vistos.add(chave);
+        passos.push({
+          ferramenta,
+          alvo,
+          descricao: descricaoPassoOperacao(ferramenta, argsPasso),
+          ...(typeof p.resumo === 'string' && p.resumo.trim() ? { resumo: p.resumo.trim().slice(0, 200) } : {}),
+        });
+      });
+      if (!passos.length) throw new Error('O plano da operação precisa de pelo menos um passo válido.');
+      return { resumo, passos };
     }
     case 'backup_codeberg':
       return {};
@@ -524,6 +686,8 @@ export function rotuloFerramenta(nome) {
       pesquisar_web: 'Pesquisar na web',
       pesquisar_github: 'Pesquisar no GitHub',
       instalar_pacote: 'Instalar pacote no PC',
+      autorizar_operacao: 'Autorizar operação',
+      ampliar_escopo: 'Autorização: escopo mudou',
       salvar_memoria: 'Salvar memória',
     }[nome] || nome
   );

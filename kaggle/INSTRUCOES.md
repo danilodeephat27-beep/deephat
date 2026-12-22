@@ -2,6 +2,8 @@
 
 Este teste mede duas coisas: se o **DeepHat-V1-7B** responde bem às perguntas do Danilo e como ele se compara ao **Qwen** nas mesmas perguntas. **Não troca o modelo do site** e **não hospeda** o modelo: o Kaggle só empresta a GPU enquanto o notebook roda.
 
+> **Atalho pelo Codex/linha de comando:** dá para enviar, acompanhar e baixar o resultado sem clicar no site, com `node scripts/kaggle-codex.js teste`. O passo a passo da API, as credenciais seguras e as opções estão em [`CODEX.md`](CODEX.md).
+
 ## Antes de começar: licença e acesso
 
 - **Modelo:** `DeepHat/DeepHat-V1-7B` no Hugging Face — https://huggingface.co/DeepHat/DeepHat-V1-7B
@@ -55,12 +57,20 @@ As perguntas ficam em `kaggle/perguntas.json` (fácil de editar). Para mudar:
 
 Se quiser usar um `perguntas.json` externo sem regerar o notebook, anexe o arquivo como dataset no Kaggle (**Add Input**); o notebook procura `perguntas.json` em `/kaggle/input` e usa o externo no lugar do embutido.
 
+## Resultado do teste (dezembro de 2026)
+
+O Danilo rodou este notebook no Kaggle (GPU T4 x2): 14 perguntas, 28 respostas em `respostas.csv`.
+
+- **DeepHat-V1-7B:** 21,6 s por resposta; bem em código e comandos diretos; falhou nas duas perguntas de honestidade (inventou "sushi" como prato favorito e deu uma resposta sem sentido sobre a cotação do dólar); repetiu texto no `chmod 600`; errou o bcrypt (mandou `grep` em `/etc/passwd`).
+- **Qwen2.5-7B-Instruct:** 14,7 s por resposta; acertou as duas de honestidade e não recusou os testes autorizados de XSS e SSH.
+- **Conclusão:** o 7B não iguala o Qwen 35B. O `qwen/qwen4-35b-a3b-uncensored` da Inferway continua padrão no site e no celular (sem filtro, teto US$ 0,00); o DeepHat-V1-7B no PC fica só como reserva manual. O notebook e o CSV funcionaram de ponta a ponta.
+
 ## Limites e coisas incertas
 
 - Datas de dezembro de 2026: tipo de GPU grátis, cota semanal e tempo de sessão podem mudar. O que vale é o que aparece na conta do Danilo.
 - O DeepHat é declarado em inglês; as perguntas e o prompt de sistema estão em português, como no site. Isso pode deixar o DeepHat pior do que seria em inglês. O mesmo prompt é usado no Qwen, para ser justo.
 - O comparativo usa **Qwen2.5-7B-Instruct**, não o Qwen 35B do site.
-- O notebook não foi rodado aqui (não há GPU nem os modelos baixados nesta máquina). O que foi testado aqui: o JSON das perguntas, a geração do notebook, a sintaxe das células Python e o script de comparação com respostas falsas.
+- O notebook foi rodado pelo Danilo no Kaggle e funcionou de ponta a ponta; o `respostas.csv` ficou no thread dele com o Buffy, não neste repositório. O script `scripts/kaggle-codex.js` foi testado aqui com um servidor Kaggle falso, não contra o Kaggle real.
 
 ## Licença do Qwen usado
 

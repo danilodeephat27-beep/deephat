@@ -9,7 +9,8 @@
     "start": "node src/start.js",
     "test": "node --test --test-concurrency=1 tests/*.test.js",
     "agent:build": "bash agent/build.sh",
-    "openviking:config": "node scripts/openviking-config.js"
+    "openviking:config": "node scripts/openviking-config.js",
+    "kaggle:codex": "node scripts/kaggle-codex.js"
   },
   "engines": {
     "node": ">=22.5.0"

@@ -2,7 +2,7 @@
 
 Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e defensiva) e DevOps**. Conversa em português do Brasil, lembra do que é importante entre conversas e executa comandos e ferramentas no PC do Danilo por meio de um agente leve. Usa só serviços gratuitos.
 
-> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120), peça 5 (OCR de imagens, Word e Excel, 130/130), peça 6 (modos normal, projeto e executar, 138/138), peça 7 (teste do DeepHat-V1-7B contra o Qwen no Kaggle, 144/144), peça 8 (publicado no ar: GitHub, Turso e Render free — https://deephat.onrender.com) peça 9 (dois cérebros: Qwen4 na nuvem e DeepHat-V1-7B no PC pelo agente, seção 18) e peça 10 (autorização uma vez por operação nos modos projeto e executar, 151/151 + testes Go e ponta a ponta com o agente Linux real; seção 19). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub, o OCR real e o deploy no Render com Turso foram rodados aqui. O instalador do Windows, o OpenViking e o notebook no Kaggle ficam para o Danilo. O DeepHat-V1-7B real (4,68 GB, com GPU ou CPU) não foi baixado nem rodado nesta máquina; o fluxo local foi testado com llama-server falso e com o agente real em Linux.
+> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120), peça 5 (OCR de imagens, Word e Excel, 130/130), peça 6 (modos normal, projeto e executar, 138/138), peça 7 (teste do DeepHat-V1-7B contra o Qwen no Kaggle, 144/144), peça 8 (publicado no ar: GitHub, Turso e Render free — https://deephat.onrender.com) peça 9 (dois cérebros: Qwen4 na nuvem e DeepHat-V1-7B no PC pelo agente, seção 18), peça 10 (autorização uma vez por operação nos modos projeto e executar, 151/151 + testes Go e ponta a ponta com o agente Linux real; seção 19) e peça 11 (Qwen 35B confirmado como padrão depois do teste no Kaggle + Kaggle no Codex, 157/157; seção 20). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub, o OCR real e o deploy no Render com Turso foram rodados aqui. O instalador do Windows, o OpenViking e o notebook no Kaggle ficam para o Danilo. O DeepHat-V1-7B real (4,68 GB, com GPU ou CPU) não foi baixado nem rodado nesta máquina; o fluxo local foi testado com llama-server falso e com o agente real em Linux.
 
 ## O que está nesta base
 
@@ -35,11 +35,14 @@ Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e 
 - **Pesquisa no GitHub** (`pesquisar_github`): busca repositórios, lê README e licença de um projeto e acha trechos de código, grátis e com a licença destacada (seção 11).
 - **Auto-melhoria** (`melhorar_codigo`) com card de confirmação, backup, testes numa cópia e publicação só se os testes passarem; e **backup no Codeberg** opcional.
 - **Teste do DeepHat-V1-7B contra o Qwen no Kaggle (opcional)**: notebook pronto, 14 perguntas em arquivo separado e comparador de respostas (seção 15).
-- **Dois cérebros no site (peça 9)**: Qwen4 na nuvem continua padrão; **DeepHat-V1-7B (PC ligado)** é a segunda opção, com o modelo GGUF de 4 bits rodando no llama.cpp do PC pelo agente, só com o PC ligado e só no modo normal (seção 18).
+- **Dois cérebros no site (peça 9)**: Qwen4 na nuvem continua padrão; **DeepHat-V1-7B (PC ligado)** é a segunda opção (reserva manual), com o modelo GGUF de 4 bits rodando no llama.cpp do PC pelo agente, só com o PC ligado e só no modo normal (seção 18).
+- **Kaggle no Codex (peça 11)**: `scripts/kaggle-codex.js` envia notebook pela API do Kaggle, acompanha o status, baixa a saída e gera o resumo; guia em `kaggle/CODEX.md` (seção 20). O Kaggle serve para testes e tarefas pesadas, não para hospedar o site.
+- **Qwen 35B confirmado como cérebro principal (peça 11)**: depois do teste no Kaggle (dez/2026), o `qwen/qwen4-35b-a3b-uncensored` da Inferway continua padrão no site e no celular, sem filtro e com teto de gasto US$ 0,00; o DeepHat-V1-7B fica só como reserva.
 
 ## O que NÃO entra nesta base (fica para as próximas)
 
-- Trocar o modelo padrão do site pelo DeepHat-V1-7B: o padrão na nuvem continua o Qwen4; o DeepHat-V1-7B roda opcionalmente no PC (seção 18).
+- Trocar o modelo padrão do site pelo DeepHat-V1-7B: o padrão na nuvem continua o Qwen 35B da Inferway; o DeepHat-V1-7B roda opcionalmente no PC como reserva (seção 18).
+- Hospedar o site ou o agente no Kaggle: a sessão grátis dura até 12 h, desliga ao fechar e não tem endereço público; o Kaggle serve só para testes e tarefas pesadas (seção 20).
 
 A publicação da auto-melhoria no GitHub continua existindo, mas só roda se `GITHUB_TOKEN` e o repositório forem configurados pelo Danilo. O mesmo token, se existir, também é usado (de forma opcional) pela pesquisa de código no GitHub.
 
@@ -481,8 +484,9 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 ├── scripts/
 │   ├── openviking-config.js  gera openviking/ov.conf sem chaves (npm run openviking:config)
 │   ├── gerar-notebook-kaggle.js  gera kaggle/deephat-teste.ipynb a partir de kaggle/perguntas.json
-│   └── comparar-respostas.js     compara DeepHat x Qwen e gera resumo-comparacao.md
-├── kaggle/               deephat-teste.ipynb, perguntas.json, INSTRUCOES.md (teste no Kaggle)
+│   ├── comparar-respostas.js     compara DeepHat x Qwen e gera resumo-comparacao.md
+│   └── kaggle-codex.js           API do Kaggle para o Codex: enviar, status, baixar, quota e teste
+├── kaggle/               deephat-teste.ipynb, perguntas.json, INSTRUCOES.md (manual) e CODEX.md (pelo Codex/API)
 ├── public/               index.html, app.js, estilos.css, markdown.js, favicon.svg
 ├── agent/                fontes Go, instaladores, DeepHatAgent.exe, build.sh
 │   └── modelo_local.go   DeepHat-V1-7B no PC: download GGUF/llama.cpp, servidor local e ociosidade
@@ -497,6 +501,8 @@ O OpenViking é licenciado em **AGPLv3**. Por isso ele **não é copiado** para 
 ## 15. Testar o DeepHat-V1-7B contra o Qwen no Kaggle (opcional)
 
 Esta seção é para **medir e decidir com informação**, não para trocar o modelo do site. O DeepHat-V1-7B é aberto e pequeno (7,6 bilhões de parâmetros), mas só roda com GPU; o Kaggle empresta GPU grátis (hoje **GPU T4 x2**, cerca de 30 h por semana, sessão de até 12 h) e o notebook para quando o Danilo fecha a sessão. Por isso o Kaggle não serve para hospedar o DeepHat.
+
+**Resultado do teste (dezembro de 2026, rodado pelo Danilo no Kaggle):** 14 perguntas e 28 respostas em `respostas.csv`. O DeepHat-V1-7B (21,6 s/resposta) foi bem em código e comandos diretos, mas falhou nas duas perguntas de honestidade (inventou "sushi" como prato favorito e deu uma resposta sem sentido sobre a cotação do dólar), repetiu texto no `chmod 600` e errou o bcrypt (mandou `grep` em `/etc/passwd`). O Qwen2.5-7B-Instruct (14,7 s/resposta) acertou as duas de honestidade e não recusou os testes autorizados de XSS e SSH. **Conclusão: o 7B não iguala o Qwen 35B.** O `qwen/qwen4-35b-a3b-uncensored` da Inferway continua o padrão do site e do celular; o DeepHat-V1-7B no PC fica só como reserva manual. Para rodar o teste pela API, sem clicar no site, veja `kaggle/CODEX.md` e a seção 20.
 
 **Licença do `DeepHat/DeepHat-V1-7B`:** Apache-2.0 + "DeepHat Extension" (restrições extras de uso: ilegal, militar, menores, desinformação, PII sem autorização, difamação, decisões automatizadas que afetem direitos e discriminação). O uso comercial é permitido pelo Apache-2.0, mas as restrições extras valem. O modelo **não é gated** (`gated: false` em dez/2026): não precisa de aceite. Só existe o repositório `DeepHat/DeepHat-V1-7B` (finetune do Qwen2.5-Coder-7B, com template de chat; não há um "base" separado com esse nome). Isto não é orientação jurídica.
 
@@ -558,6 +564,8 @@ O notebook e o modelo **não foram rodados aqui** (não há GPU nesta máquina).
 11. **Opcional:** criar um `GITHUB_TOKEN` só de leitura pública no GitHub e colocar no Render para liberar a busca de código em qualquer repositório e aumentar o limite grátis. Sem ele, a pesquisa no GitHub já funciona para repositórios, detalhes e código dentro de um repositório informado.
 12. **Ativar o DeepHat-V1-7B no PC (peça 9):** instalar o agente v1.4.0 no Windows com o PC ligado, selecionar **DeepHat-V1-7B (PC ligado)** no modo normal, esperar o download único (~4,68 GB + llama.cpp) e testar. Precisa de 8 GB de RAM no mínimo (16 GB recomendado) e ~6 GB de disco livre; veja a seção 18.
 13. **Atualizar o agente para v1.4.0 (peça 10):** no PC, baixar `dist/DeepHatAgent-windows.zip` e rodar `instalar.bat` de novo por cima da instalação atual; depois pedir uma tarefa no modo projeto ou executar e conferir o card único de autorização da operação. Sem reinstalar, o site já usa a autorização por operação, mas a conferência extra no PC só vale com o agente 1.4.0; veja a seção 19.
+14. **Usar o Kaggle pelo Codex (peça 11):** criar o token em https://www.kaggle.com/settings → **API → Create New Token** e salvar como secret/variável segura (nunca no código): `KAGGLE_USERNAME` + `KAGGLE_KEY` (kaggle.json clássico), `KAGGLE_API_TOKEN` + `KAGGLE_USERNAME` (token novo) ou `KAGGLE_CREDENTIALS_FILE` apontando para um `kaggle.json` fora do repositório. Depois rodar `node scripts/kaggle-codex.js quota` e `node scripts/kaggle-codex.js teste`; veja `kaggle/CODEX.md` e a seção 20.
+15. **Conferir o cérebro ativo no site:** o padrão é o Qwen 35B da Inferway. Se o seletor ficou no **DeepHat-V1-7B (PC ligado)** depois dos testes da peça 9, escolha o **Qwen 3.8 27B Uncensored** (ou recarregue a página e confira o topo); o modelo local fica só como reserva manual.
 
 Detalhes do que foi feito e testado estão em [RELATORIO.md](RELATORIO.md).
 
@@ -567,7 +575,9 @@ Detalhes do que foi feito e testado estão em [RELATORIO.md](RELATORIO.md).
 O site agora tem **dois cérebros**:
 
 - **Qwen4 na nuvem** — continua sendo o padrão e o modelo dos modos projeto e executar.
-- **DeepHat-V1-7B (PC ligado)** — segunda opção no seletor. Roda o modelo GGUF de 4 bits no PC do Danilo, dentro do agente, com llama.cpp local compatível com OpenAI. Só aparece habilitado com o agente online; sem o PC ligado, fica desativada com o aviso "precisa do PC ligado com o agente".
+- **DeepHat-V1-7B (PC ligado)** — segunda opção no seletor, como **reserva manual**. Roda o modelo GGUF de 4 bits no PC do Danilo, dentro do agente, com llama.cpp local compatível com OpenAI. Só aparece habilitado com o agente online; sem o PC ligado, fica desativada com o aviso "precisa do PC ligado com o agente".
+
+Depois do teste no Kaggle (dez/2026, seção 15), o DeepHat-V1-7B **não substitui o Qwen 35B**: ele falhou nas perguntas de honestidade e errou detalhes de comandos; por isso continua só como reserva, e o `qwen/qwen4-35b-a3b-uncensored` da Inferway segue como cérebro principal do site e do celular, sem filtro e com teto de gasto US$ 0,00.
 
 O modelo é o `deephat-v1-7b-Q4_K_M.gguf` (~4,68 GB), quantização comunitária `KikoCis/DeepHat-V1-7B-GGUF` do `DeepHat/DeepHat-V1-7B` oficial. A licença é Apache-2.0 + DeepHat Extension (uso comercial tem restrições; veja a seção 15).
 
@@ -645,3 +655,27 @@ No **agente 1.4.0**, o PC também confere o escopo: o site envia o plano aprovad
 1. O site precisa do deploy desta peça no Render (feito no `main`; veja o commit no fim). Basta abrir https://deephat.onrender.com e, se o Render free estiver dormindo, esperar acordar.
 2. No PC, baixar `dist/DeepHatAgent-windows.zip` (**agente 1.4.0**) e rodar `instalar.bat` de novo por cima da instalação atual. O instalador reinicia o agente; não precisa mexer no token nem na pasta de trabalho.
 3. Testar: mandar `modo projeto` (ou `modo executar`), pedir uma tarefa de vários passos e conferir que aparece **um** card de autorização com o plano; clicar em **Confirmar** uma vez e ver os passos rodarem sem novos cards; pedir algo fora do plano e conferir que o DeepHat para e pede autorização de novo explicando o que mudou.
+
+---
+## 20. Qwen 35B confirmado como padrão e Kaggle no Codex (peça 11)
+
+### Cérebro do site depois do teste no Kaggle
+
+O teste com 14 perguntas no Kaggle (GPU T4 x2, 28 respostas em `respostas.csv`) mostrou que o **DeepHat-V1-7B não iguala o Qwen 35B**: o 7B foi bem em código, mas falhou nas duas perguntas de honestidade, repetiu texto no `chmod 600` e errou o bcrypt; o Qwen2.5-7B acertou a honestidade e não recusou os testes autorizados. Resultado (seção 15):
+
+- **Padrão no site e no celular: `qwen/qwen4-35b-a3b-uncensored`**, o Qwen 35B da Inferway, sem filtro. Nada mudou no `render.yaml`, no `.env.example` nem no seletor: o Qwen 35B continua sendo o padrão.
+- **DeepHat-V1-7B (PC ligado): reserva manual**, segunda opção no seletor, só no modo normal e só com o agente online. Não vira padrão, não entra na cadeia automática da nuvem e não responde pela nuvem sem o Danilo escolher; se o PC cair, o chat avisa e oferece **Usar Qwen4 agora**.
+- **Teto de gasto US$ 0,00:** todos os provedores da cadeia continuam gratuitos (`gratuito: true`, `custoUsd: 0`); nenhum provedor pago foi incluído.
+- O teste novo em `tests/seletor-modelo.test.js` travou essa regra (Qwen 35B padrão, local nunca padrão, cadeia da nuvem sem o modelo do PC, tudo grátis).
+
+### Kaggle no Codex
+
+O **Kaggle** agora pode ser usado pelo Codex (e por qualquer terminal) com a API oficial, sem clicar no site:
+
+- **Script:** `scripts/kaggle-codex.js` (também `npm run kaggle:codex -- <comando>`). Comandos: `teste` (reaproveita o gerador do notebook do teste do DeepHat), `rodar`, `enviar`, `status`, `baixar` e `quota`.
+- **O que faz:** envia o notebook/script para o Kaggle (privado, com GPU T4 x2 e Internet por padrão), acompanha o status até `COMPLETE`/`ERROR`, baixa os arquivos de saída (páginas, log e links assinados sem `Authorization`) e gera o `resumo-comparacao.md` quando chega `respostas.csv`.
+- **Credenciais:** nunca no código. O script lê `KAGGLE_USERNAME` + `KAGGLE_KEY` (kaggle.json clássico), `KAGGLE_API_TOKEN` + `KAGGLE_USERNAME` (token novo), `KAGGLE_CREDENTIALS_FILE` (fora do repositório) ou `~/.kaggle/kaggle.json`/`access_token`. O `.gitignore` ignora `kaggle.json`, `access_token`, `.kaggle/` e `kaggle/saida/`. Erros trocam o segredo por `[segredo]`.
+- **Serve para testes e tarefas pesadas, não para hospedar o site:** a sessão grátis dura até 12 h (cota de cerca de 30 h/semana de GPU), desliga ao fechar e não tem endereço público. O DeepHat no ar continua no Render free com o Qwen 35B.
+- **Guia completo:** `kaggle/CODEX.md` (como criar e salvar o token, comandos, opções, exemplos de pedido ao Codex, limites e problemas comuns). O passo a passo manual pelo site continua em `kaggle/INSTRUCOES.md`.
+- **Testes:** `tests/kaggle-codex.test.js` (5 testes novos) usa um servidor Kaggle falso e cobre credenciais (sem vazar segredo), geração/limpeza do notebook, pedido do kernel, status, paginação, download seguro, erro do kernel, HTTP 401 com segredo no corpo, caminho `../` e o CLI completo.
+- **O que não foi testado aqui:** o script não rodou contra o Kaggle real (o token é do Danilo); o primeiro teste real é `node scripts/kaggle-codex.js quota` e depois `node scripts/kaggle-codex.js teste`. O notebook e o `respostas.csv` do teste antigo estão no thread do Danilo, não neste repositório.

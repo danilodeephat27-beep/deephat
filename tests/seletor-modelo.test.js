@@ -1,6 +1,12 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { PRESET_QWEN, carregarConfig, infoPublicaLLM } from '../src/config.js';
+import {
+  PRESET_DEEPHAT_LOCAL,
+  PRESET_QWEN,
+  carregarConfig,
+  infoPublicaLLM,
+  opcoesRuntimeLLM,
+} from '../src/config.js';
 import {
   SENHA_TESTE,
   ambientesParaFechar,
@@ -288,4 +294,47 @@ test('seletor sem chaves extras: Groq e OpenRouter aparecem como indisponíveis 
   } finally {
     await amb.fechar();
   }
+});
+
+test('Qwen 35B continua o cérebro principal; DeepHat-V1-7B fica só como reserva manual e a cadeia segue gratuita (US$ 0,00)', () => {
+  // Decisão depois do teste no Kaggle (dez/2026): o DeepHat-V1-7B não iguala o
+  // Qwen 35B, então o padrão do site continua o Qwen da Inferway, sem filtro.
+  const cfg = carregarConfig({
+    ...base,
+    LLM_PROVIDER: 'custom',
+    LLM_BASE_URL: 'https://api.inferway.ai/v1',
+    LLM_MODEL: MODELO_SEM_FILTRO,
+    LLM_API_KEY: CHAVE_INFERWAY,
+    GROQ_API_KEY: CHAVE_GROQ,
+    OPENROUTER_API_KEY: CHAVE_OPENROUTER,
+  });
+  const info = infoPublicaLLM(cfg);
+  assert.equal(info.presetAtivo.id, PRESET_QWEN, 'o padrão é o Qwen 35B sem filtro');
+  assert.equal(info.modelo, MODELO_SEM_FILTRO);
+  assert.equal(info.padrao, PRESET_QWEN);
+  assert.equal(info.gastoMaxUsd, 0, 'teto de gasto continua US$ 0,00');
+  const local = info.presets.find((p) => p.id === PRESET_DEEPHAT_LOCAL);
+  assert.ok(local, 'a reserva local continua no seletor');
+  assert.equal(local.padrao, false, 'o DeepHat-V1-7B nunca é o padrão');
+  assert.equal(local.ativo, false);
+
+  const { ativoId, opcoes } = opcoesRuntimeLLM(cfg);
+  assert.equal(ativoId, PRESET_QWEN);
+  assert.equal(opcoes[0].modelo, MODELO_SEM_FILTRO, 'a primeira chamada vai para o Qwen 35B');
+  assert.ok(
+    opcoes.every((o) => o.provedor !== 'deephat-local' && o.id !== PRESET_DEEPHAT_LOCAL),
+    'a cadeia automática da nuvem não inclui o modelo do PC',
+  );
+  assert.ok(opcoes.every((o) => o.gratuito === true && Number(o.custoUsd || 0) === 0), 'todos os provedores são gratuitos');
+
+  // Mesmo com o modelo local escolhido e o PC online, o padrão da nuvem não muda
+  // e a cadeia automática continua só com provedores gratuitos da nuvem.
+  const comLocal = infoPublicaLLM(cfg, PRESET_DEEPHAT_LOCAL, { disponivel: true, online: true, pronto: true, baixado: true });
+  assert.equal(comLocal.presetAtivo.id, PRESET_DEEPHAT_LOCAL);
+  assert.equal(comLocal.padrao, PRESET_QWEN, 'o padrão continua o Qwen 35B');
+  assert.match(local.descricao, /Reserva opcional/);
+  const nuvem = opcoesRuntimeLLM(cfg, PRESET_DEEPHAT_LOCAL);
+  assert.equal(nuvem.ativoId, PRESET_QWEN);
+  assert.ok(nuvem.opcoes.every((o) => o.provedor !== 'deephat-local'));
+  assert.ok(nuvem.opcoes.every((o) => o.gratuito === true && Number(o.custoUsd || 0) === 0));
 });

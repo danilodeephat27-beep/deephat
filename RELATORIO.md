@@ -1,5 +1,41 @@
 # Relatório — DeepHat
 
+## Peça 11 — Qwen 35B confirmado como padrão e Kaggle no Codex
+
+### O que foi feito
+
+- **Decisão do cérebro do site (soma, sem trocar o padrão):** depois do teste que o Danilo rodou no Kaggle (GPU T4 x2, 14 perguntas, 28 respostas em `respostas.csv`), o **Qwen 35B da Inferway (`qwen/qwen4-35b-a3b-uncensored`) continua sendo o cérebro principal e o padrão no site e no celular**, sem filtro e com teto de gasto **US$ 0,00** (todos os provedores da cadeia seguem gratuitos). O `render.yaml`, o `.env.example` e a lógica de padrão **não foram alterados**. O preset **DeepHat-V1-7B (PC ligado)** continua no seletor como **reserva manual** (só no modo normal, só com o agente online; não vira padrão, não entra na cadeia automática da nuvem e não responde pela nuvem sem o Danilo escolher). A descrição do preset em `src/config.js` ficou explícita ("Reserva opcional... O padrão do site continua o Qwen 35B na nuvem").
+- **Teste de regressão novo em `tests/seletor-modelo.test.js`:** com o ambiente do Render (Qwen 35B), o padrão é o Qwen 35B, o DeepHat-V1-7B nunca é padrão, a cadeia automática da nuvem não inclui o modelo do PC, todos os provedores continuam `gratuito: true` com `custoUsd: 0` e `gastoMaxUsd: 0`; mesmo com o local escolhido e o PC online, o padrão da nuvem continua o Qwen 35B.
+- **Resultado do teste registrado na documentação:** DeepHat-V1-7B (21,6 s/resposta) foi bem em código e comandos diretos, mas falhou nas duas perguntas de honestidade (inventou "sushi" como prato favorito e deu uma resposta sem sentido sobre a cotação do dólar), repetiu texto no `chmod 600` e errou o bcrypt (mandou `grep` em `/etc/passwd`); Qwen2.5-7B-Instruct (14,7 s/resposta) acertou as duas de honestidade e não recusou os testes autorizados de XSS e SSH. Conclusão: o 7B não iguala o Qwen 35B. Registrado em `README.md` (seções 15, 18 e 20) e `kaggle/INSTRUCOES.md`.
+- **Kaggle no Codex (scripts + documentação):** novo `scripts/kaggle-codex.js` (também `npm run kaggle:codex`) usa a API oficial do Kaggle (`https://api.kaggle.com/v1/kernels.KernelsApiService/*`) só com Node.js, sem `pip`:
+  - `teste` reaproveita o gerador do teste do DeepHat (`kaggle/perguntas.json` + `scripts/gerar-notebook-kaggle.js`), envia, espera, baixa e gera o `resumo-comparacao.md` (reaproveita `scripts/comparar-respostas.js`) quando chega `respostas.csv`.
+  - `rodar`, `enviar`, `status`, `baixar` e `quota` para qualquer notebook `.ipynb` ou script `.py`; padrão privado, GPU T4 x2 e Internet ligados; opções `--publico`, `--sem-gpu`, `--sem-internet`, `--accelerator`, `--sem-rodar`, `--sem-esperar`, `--intervalo`, `--limite`, `--timeout-sessao`, `--filtro`, `--versao`, `--sem-comparar`.
+  - Credenciais nunca no código: lê `KAGGLE_USERNAME` + `KAGGLE_KEY` (kaggle.json clássico), `KAGGLE_API_TOKEN` + `KAGGLE_USERNAME` (token novo), `KAGGLE_CREDENTIALS_FILE` (fora do repositório) ou `~/.kaggle/kaggle.json`/`access_token`; erros trocam o segredo por `[segredo]`; o download dos links assinados não manda `Authorization`; nomes de saída com `../`/absolutos são recusados.
+  - `kaggle/CODEX.md` (guia novo em pt-BR: criar/salvar o token como secret, comandos, opções, exemplos de pedido ao Codex, limites, problemas comuns) e link no topo de `kaggle/INSTRUCOES.md`; `.gitignore` agora ignora `kaggle.json`, `access_token`, `access_token.txt`, `.kaggle/` e `kaggle/saida/`.
+  - O guia e o script deixam claro que o **Kaggle serve para testes e tarefas pesadas, não para hospedar o site**: sessão de até 12 h, desliga ao fechar, sem endereço público, cota de cerca de 30 h/semana de GPU.
+- **Testes novos:** `tests/kaggle-codex.test.js` (5 testes com servidor Kaggle falso, sem internet e sem chave real).
+
+### O que foi testado aqui
+
+- `npm test`: **157 testes, 157 passaram, 0 falharam** (151 antigos + 1 novo de `seletor-modelo` + 5 novos de `kaggle-codex`). Nenhum teste antigo foi removido ou enfraquecido.
+- `tests/kaggle-codex.test.js`: credenciais por variáveis, token, `kaggle.json` clássico, `kaggle.json` com token, `access_token` e arquivo ausente (sem vazar segredo); geração/limpeza do notebook do teste; pedido do kernel (slug, título, GPU, Internet, privado, `QUICK_SAVE`, `sessionTimeoutSeconds`); fluxo `rodarJob` completo com status `QUEUED → RUNNING → COMPLETE`, duas páginas de saída, log, download sem `Authorization` e `resumo-comparacao.md`; status `ERROR`; HTTP 401 com segredo no corpo mascarado; `../` na saída recusado; CLI `node scripts/kaggle-codex.js rodar ...` de ponta a ponta com servidor falso e sem a chave na saída.
+- `node --check scripts/kaggle-codex.js` e endpoints públicos da API do Kaggle consultados sem credencial (confirmaram que `SaveKernel`, `GetKernelSessionStatus`, `ListKernelSessionOutput`, `GetAcceleratorQuotaStatistics` existem e respondem 401/403 sem login).
+- Site publicado: `GET https://deephat.onrender.com/api/health` ok e `/app.js` 200 (o site continua no ar com o código da peça 10).
+
+### O que NÃO foi testado aqui
+
+- O `scripts/kaggle-codex.js` **não rodou contra o Kaggle real** (o token é do Danilo); o primeiro teste real deve ser `quota` e depois `teste`.
+- O notebook no Kaggle foi rodado pelo Danilo (funcionou de ponta a ponta e gerou o `respostas.csv`); o `respostas.csv` está no thread dele, não neste repositório, e não foi lido aqui.
+- O seletor no navegador e o estado salvo da conta do Danilo (se o seletor ficou no modelo local depois dos testes da peça 9) não foram vistos ao vivo; o site precisa do Danilo conferir e, se for o caso, voltar para o Qwen 35B no seletor.
+- **Push e deploy desta peça:** não foram feitos nesta sessão porque o anexo `chaves.txt` não estava disponível e `GITHUB_TOKEN`/`RENDER_API_KEY` não estavam nos secrets do ambiente. O commit foi feito só no repositório local; o site no ar continua com a peça 10. Para publicar, salve `GITHUB_TOKEN` e `RENDER_API_KEY` em Settings → Project settings → Secrets (ou reanexe o `chaves.txt`) e peça o push/deploy.
+
+### O que o Danilo precisa fazer
+
+1. **Criar o token do Kaggle:** https://www.kaggle.com/settings → **API → Create New Token**. Salve como secret/variável segura no Codex (Settings → Project settings → Secrets) com um destes conjuntos: `KAGGLE_USERNAME` + `KAGGLE_KEY` (kaggle.json clássico), `KAGGLE_USERNAME` + `KAGGLE_API_TOKEN` (token novo) ou `KAGGLE_CREDENTIALS_FILE` apontando para um `kaggle.json` fora do repositório. Nunca coloque a chave no código, no notebook ou no chat.
+2. **Testar a integração:** `node scripts/kaggle-codex.js quota` (confere as credenciais e mostra a cota grátis) e depois `node scripts/kaggle-codex.js teste` (roda o teste do DeepHat no Kaggle e gera `kaggle/saida/resumo-comparacao.md`).
+3. **Conferir o cérebro ativo no site:** o padrão é o Qwen 35B da Inferway (`qwen/qwen4-35b-a3b-uncensored`). Se o seletor ficou em **DeepHat-V1-7B (PC ligado)**, escolha **Qwen 3.8 27B Uncensored** (ou recarregue a página e confira o topo); o modelo local fica só como reserva manual.
+4. **Publicar a peça 11:** salvar `GITHUB_TOKEN` e `RENDER_API_KEY` nos secrets do projeto (ou reanexar o `chaves.txt`) e pedir o push + deploy no Render; o código do site não mudou o padrão, mas a documentação e os scripts novos vão junto.
+
 ## Peça 10 — Autorização uma vez por operação (site e agente do PC)
 
 ### O que foi feito

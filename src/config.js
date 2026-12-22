@@ -35,8 +35,10 @@ export const PROVEDORES = {
 };
 
 export const PRESET_QWEN = 'qwen-3.8-27b-uncensored';
-// Segundo cérebro do site: o DeepHat-V1-7B verdadeiro roda no PC do Danilo,
-// pelo agente, e só funciona com o PC ligado. O Qwen na nuvem continua padrão.
+// Segundo cérebro (reserva manual) do site: o DeepHat-V1-7B verdadeiro roda no
+// PC do Danilo, pelo agente, e só funciona com o PC ligado. O teste no Kaggle
+// (dez/2026) mostrou que o 7B não iguala o Qwen 35B; por isso o Qwen 35B da
+// Inferway continua sendo o padrão no site e no celular.
 export const PRESET_DEEPHAT_LOCAL = 'deephat-v1-7b-pc';
 export const ROTULO_DEEPHAT_LOCAL = 'DeepHat-V1-7B (PC ligado)';
 export const MOTIVO_PC_OFFLINE = 'precisa do PC ligado com o agente';
@@ -112,7 +114,7 @@ export const PRESETS_MODELO = [
     requerProvedorProprio: true,
     api: { formato: 'local-pc', baseUrl: '', modelo: 'DeepHat-V1-7B' },
     descricao:
-      'O DeepHat-V1-7B verdadeiro roda no seu PC e só funciona com o PC ligado e o agente online. No modo normal, conversa e pesquisa na web. Nos modos projeto e executar, o DeepHat usa o modelo da nuvem (Qwen).',
+      'Reserva opcional: o DeepHat-V1-7B verdadeiro roda no seu PC e só funciona com o PC ligado e o agente online. O padrão do site continua o Qwen 35B na nuvem. No modo normal, conversa e pesquisa na web. Nos modos projeto e executar, o DeepHat usa o modelo da nuvem (Qwen).'
   },
 ];
 

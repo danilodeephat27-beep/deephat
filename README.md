@@ -2,7 +2,7 @@
 
 Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e defensiva) e DevOps**. Conversa em português do Brasil, lembra do que é importante entre conversas e executa comandos e ferramentas no PC do Danilo por meio de um agente leve. Usa só serviços gratuitos.
 
-> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120), peça 5 (OCR de imagens, Word e Excel, 130/130), peça 6 (modos normal, projeto e executar, 138/138), peça 7 (teste do DeepHat-V1-7B contra o Qwen no Kaggle, 144/144), peça 8 (publicado no ar: GitHub, Turso e Render free — https://deephat.onrender.com) peça 9 (dois cérebros: Qwen4 na nuvem e DeepHat-V1-7B no PC pelo agente, seção 18), peça 10 (autorização uma vez por operação nos modos projeto e executar, 151/151 + testes Go e ponta a ponta com o agente Linux real; seção 19) e peça 11 (Qwen 35B confirmado como padrão depois do teste no Kaggle + Kaggle no Codex, 157/157; seção 20). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub, o OCR real e o deploy no Render com Turso foram rodados aqui. O instalador do Windows, o OpenViking e o notebook no Kaggle ficam para o Danilo. O DeepHat-V1-7B real (4,68 GB, com GPU ou CPU) não foi baixado nem rodado nesta máquina; o fluxo local foi testado com llama-server falso e com o agente real em Linux.
+> **Estado atual:** peça 1 (base, 88/88 testes), peça 2 (memória de longo prazo opcional com OpenViking, 97/97), peça 3 (pesquisa na web com fontes, 108/108), peça 4 (pesquisa no GitHub, 120/120), peça 5 (OCR de imagens, Word e Excel, 130/130), peça 6 (modos normal, projeto e executar, 138/138), peça 7 (teste do DeepHat-V1-7B contra o Qwen no Kaggle, 144/144), peça 8 (publicado no ar: GitHub, Turso e Render free — https://deephat.onrender.com) peça 9 (dois cérebros: Qwen4 na nuvem e DeepHat-V1-7B no PC pelo agente, seção 18), peça 10 (autorização uma vez por operação nos modos projeto e executar, 151/151 + testes Go e ponta a ponta com o agente Linux real; seção 19) e peça 11 (Qwen 35B confirmado como padrão depois do teste no Kaggle + Kaggle no Codex, 157/157; seção 20) e conserto urgente de dez/2026 (provedor com 401/402/403/404 ou timeout sai da fila sem repetir a cada mensagem, Malibu no fim da fila, 163/163; seção 21). O servidor, o agente em Linux, o OpenViking real, a pesquisa na web, a pesquisa no GitHub, o OCR real e o deploy no Render com Turso foram rodados aqui. O instalador do Windows, o OpenViking e o notebook no Kaggle ficam para o Danilo. O DeepHat-V1-7B real (4,68 GB, com GPU ou CPU) não foi baixado nem rodado nesta máquina; o fluxo local foi testado com llama-server falso e com o agente real em Linux.
 
 ## O que está nesta base
 
@@ -15,15 +15,15 @@ Assistente gratuito na nuvem, no estilo do DeepHat: **cybersecurity (ofensiva e 
   4. Groq;
   5. OpenRouter Free;
   6. Inferway conta 2 (`LLM_API_KEY_2`);
-  7. Malibu (`glm-5.3-flash-uncensored`);
-  8. reservas opcionais NVIDIA NIM, Cloudflare Workers AI e OrcaRouter.
-  Sem a chave, cada provedor é pulado sem erro.
+  7. reservas opcionais NVIDIA NIM, Cloudflare Workers AI e OrcaRouter;
+  8. Malibu (`glm-5.3-flash-uncensored`) por último: costuma travar e atrasa a fila inteira.
+  Sem a chave, cada provedor é pulado sem erro. Provedor que falha com 401/403/404 sai da fila por 6 h; 402 (sem créditos) sai até a meia-noite UTC (21:00 de Brasília); timeout sai por 10 min.
 - **Card de confirmação** para ações destrutivas (apagar arquivo, mexer em configuração do sistema, instalar/remover software, comandos perigosos). O resto executa sozinho.
 - **Resumo da tarefa** montado pelo servidor: só mostra o que o agente confirmou, com caminho absoluto dos arquivos e a saída real dos comandos.
 - **Anexos no chat** (PDF, imagem, vídeo e texto), com extração de texto de PDF e texto.
 - **Seletor de modelo** no topo do chat. A escolha fica salva no banco (tabela `ajustes`) e sobrevive a recarregar a página.
 - **Comandos repetidos** com os mesmos argumentos no mesmo turno não rodam de novo.
-- **Espera automática** quando o provedor informa um tempo curto (`Retry-After`); limite diário marca o provedor como sem cota até o horário de reset.
+- **Espera automática** quando o provedor informa um tempo curto (`Retry-After`); limite diário marca o provedor como sem cota até o horário de reset; provedor bloqueado (401/402/403/404 ou timeout) fica fora da fila com motivo e `bloqueadoAte` guardados e mostrados em `GET /api/diagnostico`.
 - **Diagnóstico por provedor** no erro (`GET /api/diagnostico`) e consumo por dia/provedor/modelo (`GET /api/consumo`).
 - **Compactação de contexto**, recuperação de resposta vazia/cortada e de tarefa interrompida.
 - **Tudo o que a missão 11 acrescentou**: cadeia ampliada, consumo de tokens, compactação em etapas, espera curta, recuperação, diagnóstico e verdade nas ações.
@@ -679,3 +679,30 @@ O **Kaggle** agora pode ser usado pelo Codex (e por qualquer terminal) com a API
 - **Guia completo:** `kaggle/CODEX.md` (como criar e salvar o token, comandos, opções, exemplos de pedido ao Codex, limites e problemas comuns). O passo a passo manual pelo site continua em `kaggle/INSTRUCOES.md`.
 - **Testes:** `tests/kaggle-codex.test.js` (5 testes novos) usa um servidor Kaggle falso e cobre credenciais (sem vazar segredo), geração/limpeza do notebook, pedido do kernel, status, paginação, download seguro, erro do kernel, HTTP 401 com segredo no corpo, caminho `../` e o CLI completo.
 - **O que não foi testado aqui:** o script não rodou contra o Kaggle real (o token é do Danilo); o primeiro teste real é `node scripts/kaggle-codex.js quota` e depois `node scripts/kaggle-codex.js teste`. O notebook e o `respostas.csv` do teste antigo estão no thread do Danilo, não neste repositório.
+
+---
+## 21. Conserto urgente: provedor fora da fila por 401/402/403/404 ou timeout (dez/2026)
+
+Depois do erro de 23/12/2026 às 7h10 ("O provedor informou falta de créditos (HTTP 402)... Inferway qwen4: limite diário, volta 21:00; Inferway qwen3.8: sem créditos"), o DeepHat recebeu a mesma regra já publicada no DF Agent:
+
+- **Provedor que falha com 401/403/404** sai da fila por **6 h** (`bloqueadoAte` = agora + 6 h, motivo `chave recusada` ou `modelo não encontrado`).
+- **Provedor com 402 "sem créditos"** sai até a **meia-noite UTC** (21:00 de Brasília), quando a cota grátis diária costuma voltar.
+- **Timeout** (provedor que demorou demais) sai por **10 min** (motivo `sem resposta a tempo`).
+- **Malibu** (que costuma travar 90 s) fica no **fim da fila**; provedores lentos ficam depois de todos os outros (se o Danilo escolher um deles no seletor, ele continua sendo o primeiro).
+- **Chamada que falhou não soma token estimado** no consumo (`/api/consumo`); só a chamada que respondeu conta tokens.
+- O motivo e o horário ficam guardados em memória por provedor e aparecem em `GET /api/diagnostico` (`estado`, `motivo`, `motivoBloqueio`, `bloqueadoAte`, `semCotaAte`) e no log do servidor (`[llm] ... bloqueado (...) até HH:MM` / `pulado: ... até HH:MM`). O erro do chat e o aviso de troca continuam em linguagem simples.
+- **Cadeia:** só provedores gratuitos, teto de gasto **US$ 0,00**; 400/413 de tamanho e recusa do modelo continuam sem trocar de provedor.
+
+### Cota compartilhada e chave exclusiva
+
+As chaves de uma mesma conta Inferway dividem a mesma cota diária: se o DeepHat e o DF Agent usam a mesma conta, o gasto soma e os dois caem juntos. No Render do DeepHat (`srv-dcjkdls0916s73b543vg`), a configuração real é:
+
+- `LLM_PROVIDER=custom`, `LLM_BASE_URL=https://api.inferway.ai/v1`, `LLM_MODEL=qwen/qwen4-35b-a3b-uncensored`;
+- **uma única chave** `LLM_API_KEY` (a chave do Danilo na Inferway). Não há `LLM_API_KEY_2`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `MALIBU_API_KEY`, `NVIDIA_API_KEY`, `CLOUDFLARE_API_KEY` nem `ORCAROUTER_API_KEY` no Render: a cadeia do site hoje é só Inferway qwen4 + Inferway qwen3.8, na mesma chave.
+
+A API da Inferway não informa o nome da conta dona da chave, e o DF Agent não está neste projeto (nem no Render desta conta). Por isso não dá para provar daqui se a chave é a mesma dos dois projetos; o horário igual do erro nos dois sugere a mesma conta/cota. Para cumprir "chave exclusiva por projeto", o Danilo deve criar uma **conta grátis Inferway só do DeepHat** (ou só do DF Agent) e salvar a chave nova em `LLM_API_KEY` no Render do DeepHat. Para ter reserva grátis, use uma chave de **outra conta grátis só do DeepHat** (ex.: Groq, OpenRouter Free ou Inferway conta 2), nunca a chave de outro projeto.
+
+### Testes e publicação
+
+- `npm test`: **163 testes, 163 passaram, 0 falharam** (157 antigos + 6 novos de `tests/bloqueio-provedores.test.js`). `tests/missao11.test.js` foi ajustado só na ordem esperada (Malibu no fim).
+- Publicado em 23/12/2026: push no GitHub `3bd4dfb` (inclui a peça 11 `5f5d3f4`) e deploy `dep-dclr62lbedkc738i2aog` no Render, status **live**. Site conferido: `GET /api/health` 200, página 200, `GET /api/diagnostico` autenticado mostrando `bloqueadoAte`/`motivoBloqueio` e gasto US$ 0,00, modelo ativo `qwen/qwen4-35b-a3b-uncensored`.

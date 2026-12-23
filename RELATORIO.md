@@ -1,5 +1,52 @@
 # Relatório — DeepHat
 
+## Conserto urgente — provedor fora da fila por 401/402/403/404 ou timeout (dez/2026)
+
+### Causa real
+
+Em 23/12/2026 às 7h10 o site respondeu "O provedor informou falta de créditos (HTTP 402)... Inferway qwen4: limite diário, volta 21:00; Inferway qwen3.8: sem créditos". O DeepHat tinha dois problemas no cérebro (`src/llm.js`):
+
+1. **Só o 429/503 de limite diário ficava fora da fila.** Falha 402 (sem créditos), 401/403 (chave recusada), 404 (modelo não encontrado) e timeout eram tentados de novo em **cada mensagem e cada passo**, sem espera. O 402 do qwen3.8, em especial, era repetido a cada chamada.
+2. **A Malibu ficava antes das reservas NVIDIA, Cloudflare e OrcaRouter** na cadeia; como costuma travar 90 s, atrasava a fila inteira quando as opções anteriores falhavam.
+3. **A chamada que falhava somava token estimado** no consumo (`registrarUso(op, tokensPedido, 0)`), inflando `/api/consumo`.
+
+Não houve gasto em dinheiro (teto **US$ 0,00**, `gastoUsd: 0`): o que acabou foi a **cota grátis diária da conta Inferway**. As chaves de uma mesma conta Inferway dividem a mesma cota; o DeepHat e o DF Agent caíram no mesmo horário, o que sugere a mesma conta/cota. No Render do DeepHat só existe **uma chave Inferway** (`LLM_API_KEY`; base `https://api.inferway.ai/v1`, modelo `qwen/qwen4-35b-a3b-uncensored`) e **nenhuma chave de reserva** (Groq, OpenRouter, conta 2, Malibu, NVIDIA, Cloudflare e OrcaRouter estão `sem_chave`). A API da Inferway não informa o nome da conta dona da chave e o DF Agent não está neste projeto nem no Render desta conta; por isso **não foi possível provar daqui** se a chave é a mesma do DF Agent.
+
+### O que mudou
+
+- **`src/llm.js`:** mapa `bloqueios` por provedor/modelo com `{ ate, tipo, motivo, erro }`:
+  - 401/403/404 → fora da fila por **6 h** (`chave recusada` / `modelo não encontrado`);
+  - 402 → fora até a **próxima meia-noite UTC** (`proximaMeiaNoiteUtc()`, 21:00 de Brasília; motivo `sem créditos`);
+  - timeout (`tempoEsgotado` no `AbortError`) → fora por **10 min** (`sem resposta a tempo`);
+  - 429/503 de limite diário continua como antes (`sem_cota` até o reset informado ou o padrão de 6 h);
+  - provedor bloqueado é pulado na hora (log `pulado: ... até HH:MM`), sem nova chamada de rede;
+  - `registrarUso` não é mais chamado no erro: chamada que falhou não soma token estimado;
+  - `diagnostico()` mostra por provedor `estado` (`sem_cota` para 429, `sem_creditos` para 402, `falhou` para 401/403/404/timeout), `motivo`, `motivoBloqueio`, `bloqueadoAte` e `semCotaAte`.
+- **`src/limites.js`:** `motivoDiagnostico` agora acrescenta `, até HH:MM` quando o erro tem `bloqueadoAte`, e reconhece `tempoEsgotado` como `sem resposta a tempo`.
+- **`src/config.js`:** `opcoesRuntimeLLM` põe provedores lentos (Malibu) no **fim da fila**; se o Danilo escolher a Malibu no seletor, ela continua sendo a primeira (escolha manual tem prioridade). Tudo continua `gratuito: true`, `custoUsd: 0`, `gastoMaxUsd: 0`.
+- **Testes:** novo `tests/bloqueio-provedores.test.js` (6 testes: 402 até a meia-noite UTC e sem repetição; 401/403/404 por 6 h; timeout por 10 min e próxima chamada rápida; falha não soma token e sucesso soma; site com 402 cai para a Groq e `/api/diagnostico` mostra `motivoBloqueio`/`bloqueadoAte`; Malibu no fim da fila). `tests/missao11.test.js` foi ajustado só na ordem esperada da cadeia (Malibu no fim); nenhum teste foi removido ou enfraquecido.
+- **Documentação:** `README.md` (topo, cadeia de provedores, seção 21) e este relatório.
+
+### O que foi testado aqui
+
+- `npm test`: **163 testes, 163 passaram, 0 falharam** (157 antigos + 6 novos).
+- Push no GitHub `danilodeephat27-beep/deephat` (`3975ed1..3bd4dfb`, inclui a peça 11 `5f5d3f4` e o conserto `3bd4dfb`).
+- Deploy no Render `srv-dcjkdls0916s73b543vg`: `dep-dclr62lbedkc738i2aog`, commit `3bd4dfb`, status **live**.
+- Site conferido ao vivo em 23/12/2026: `GET https://deephat.onrender.com/api/health` 200, página 200; login 200; `GET /api/diagnostico` 200 com `gasto: {tetoUsd: 0, gastoUsd: 0}`, novos campos `bloqueadoAte`/`motivoBloqueio` presentes, provedor ativo `custom` / `qwen/qwen4-35b-a3b-uncensored`, apenas os dois passos da Inferway disponíveis e os demais provedores `sem_chave`.
+- A chave Inferway do Render foi conferida com `GET https://api.inferway.ai/v1/models` (HTTP 200); nenhuma chave foi impressa.
+
+### O que NÃO foi testado aqui
+
+- Os bloqueios são guardados em memória do processo (como no DF Agent): se o Render reiniciar/dormir, o primeiro erro depois disso é tentado uma vez e o provedor é bloqueado de novo pelo prazo cheio. Não houve teste com o Qwen real respondendo 401/402/404 ou travando em produção; isso foi coberto com provedores falsos (HTTP 402/401/403/404 e servidor que não responde).
+- Não foi possível confirmar qual conta Inferway é dona da chave do DeepHat nem se é a mesma do DF Agent.
+- O DF Agent não está neste projeto; a regra foi aplicada conforme o pedido (6 h / meia-noite UTC / 10 min / Malibu no fim / falha não soma token).
+
+### O que precisa do Danilo
+
+1. **Chave exclusiva do DeepHat:** criar uma conta grátis Inferway só para o DeepHat (ou só para o DF Agent) e salvar a chave nova em `LLM_API_KEY` no Render do DeepHat (`srv-dcjkdls0916s73b543vg`). Nunca use a chave do outro projeto.
+2. **Reserva grátis opcional:** se quiser reserva automática, salve uma chave de **outra conta grátis só do DeepHat** (ex.: `GROQ_API_KEY` ou `OPENROUTER_API_KEY` ou `LLM_API_KEY_2` de conta 2) no Render. Sem isso, quando a Inferway cair o DeepHat fica sem reserva, como aconteceu hoje.
+3. **Conferir no chat** depois que a cota voltar (21:00 de Brasília): mandar uma mensagem e ver se responde; se a Inferway ainda estiver bloqueada, o erro deve mostrar o motivo e o horário (`sem créditos até 21:00`, `chave recusada até HH:MM`).
+
 ## Peça 11 — Qwen 35B confirmado como padrão e Kaggle no Codex
 
 ### O que foi feito

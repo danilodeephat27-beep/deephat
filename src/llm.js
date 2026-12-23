@@ -300,6 +300,7 @@ function chaveOp(op) {
 function nomeDiagnostico(op) {
   if (op.id === ID_INFERWAY_QWEN38) return 'Inferway qwen3.8';
   if (op.id === 'inferway-conta2') return 'Inferway conta 2';
+  if (op.id === 'inferway-conta3') return 'Inferway conta 3';
   if (op.provedor === 'custom') {
     if (/qwen4/i.test(String(op.modelo || ''))) return 'Inferway qwen4';
     return nomeCurtoOpcao(op);
@@ -550,6 +551,7 @@ export function criarLLM(config, { store = null, logger = null } = {}) {
       ['groq-gpt-oss-120b', 'Groq', 'groq', llm.groq?.apiKey],
       ['openrouter-free', 'OpenRouter', 'openrouter', llm.openrouter?.apiKey],
       ['inferway-conta2', 'Inferway conta 2', 'custom', llm.inferway2?.apiKey],
+      ['inferway-conta3', 'Inferway conta 3', 'custom', llm.inferway3?.apiKey],
       ['malibu-glm5', 'Malibu', 'malibu', llm.malibu?.apiKey],
       ['nvidia-glm5', 'NVIDIA NIM', 'nvidia', llm.nvidia?.apiKey],
       ['cloudflare-glm5', 'Cloudflare Workers AI', 'cloudflare', llm.cloudflare?.apiKey && llm.cloudflare?.baseUrl],
@@ -669,7 +671,14 @@ export function criarLLM(config, { store = null, logger = null } = {}) {
       tetoMs: llm.esperaMaxMs,
       cooldownPadraoMs: llm.semCotaPadraoMs,
     });
-    const erro = new LLMError(mensagemDeErroHttp(resposta.status, detalhe, op.provedorNome), {
+    let mensagemHttp = mensagemDeErroHttp(resposta.status, detalhe, op.provedorNome);
+    if (op.id === 'inferway-conta2' && (resposta.status === 401 || resposta.status === 403)) {
+      mensagemHttp += ' Confira se LLM_API_KEY_2 é a chave da Inferway (não a chave antiga do OpenRouter).';
+    }
+    if (op.id === 'inferway-conta3' && (resposta.status === 401 || resposta.status === 403)) {
+      mensagemHttp += ' Confira se LLM_API_KEY_3 é a chave da Inferway.';
+    }
+    const erro = new LLMError(mensagemHttp, {
       status: resposta.status,
       detalhe,
       analise,
@@ -915,14 +924,30 @@ export function criarLLM(config, { store = null, logger = null } = {}) {
     const textoDiag = `Diagnóstico: ${itens.join('; ')}.`;
     const baseErro = ultimoErro || primeiroErro || new LLMError('Falha desconhecida ao chamar o modelo.');
     const soInferway = elegiveis.every((o) => o.provedor === 'custom' && o.baseUrl === elegiveis[0].baseUrl);
+    // Aviso da conta 2 aparece mesmo quando outro provedor é o último da fila.
+    const conta2Recusada = elegiveis.some((o) => {
+      if (o.id !== 'inferway-conta2') return false;
+      const status = Number(diagnosticos.get(chaveOp(o))?.erro?.status || 0);
+      return status === 401 || status === 403;
+    });
+    const avisoConta2 = conta2Recusada
+      ? ' Confira se LLM_API_KEY_2 é a chave da Inferway (não a chave antiga do OpenRouter).'
+      : '';
+    const conta3Recusada = elegiveis.some((o) => {
+      if (o.id !== 'inferway-conta3') return false;
+      const status = Number(diagnosticos.get(chaveOp(o))?.erro?.status || 0);
+      return status === 401 || status === 403;
+    });
+    const avisoConta3 = conta3Recusada ? ' Confira se LLM_API_KEY_3 é a chave da Inferway.' : '';
+    const avisoChaves = `${avisoConta2}${avisoConta3}`;
     if (elegiveis.length === 1 || soInferway) {
-      throw new LLMError(`${baseErro.message}\n\n${textoDiag}`, {
+      throw new LLMError(`${baseErro.message}${avisoChaves}\n\n${textoDiag}`, {
         status: baseErro.status,
         detalhe: baseErro.detalhe,
       });
     }
     const nomes = elegiveis.map((o) => o.nome).join(', ');
-    throw new LLMError(`Nenhum dos modelos disponíveis respondeu agora (${nomes}). Último erro (${ultimoNome}): ${baseErro.message}\n\n${textoDiag}`, {
+    throw new LLMError(`Nenhum dos modelos disponíveis respondeu agora (${nomes}). Último erro (${ultimoNome}): ${baseErro.message}${avisoChaves}\n\n${textoDiag}`, {
       status: baseErro.status,
       detalhe: baseErro.detalhe,
     });

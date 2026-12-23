@@ -317,14 +317,28 @@ function esperar(ms) {
   return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 }
 
+// Tempo fora da fila para cada tipo de falha (mesma regra do DF Agent).
+const BLOQUEIO_CHAVE_MS = 6 * 3600_000;
+const BLOQUEIO_TIMEOUT_MS = 10 * 60_000;
+
+// Próxima meia-noite UTC (21:00 de Brasília): quando a cota diária grátis
+// costuma voltar. Usado no bloqueio do 402 ("sem créditos").
+export function proximaMeiaNoiteUtc(agora = Date.now()) {
+  const dia = 24 * 3600_000;
+  return Math.floor(agora / dia) * dia + dia;
+}
+
 export function criarLLM(config, { store = null, logger = null } = {}) {
   const llm = config.llm;
   const info = infoPublicaLLM(config);
   // Preset escolhido no seletor do site (salvo no banco em "ajustes").
   // undefined = ainda não lido do banco; '' = usar o padrão das variáveis.
   let selecionadoId;
-  // Provedores marcados como "sem cota" até o horário de reset.
-  const semCota = new Map();
+  // Provedores fora da fila até um horário, com o motivo guardado:
+  // { ate, tipo, motivo, erro }. Tipos: sem_cota (429 diário), sem_creditos
+  // (402, até a meia-noite UTC), chave (401/403, 6 h), modelo (404, 6 h) e
+  // timeout (10 min). Provedor bloqueado não é tentado de novo a cada mensagem.
+  const bloqueios = new Map();
   // Uso de tokens no último minuto, por provedor/modelo (decisões de TPM).
   const usoMinuto = new Map();
   // Último resultado de cada provedor (para o diagnóstico).
@@ -490,16 +504,27 @@ export function criarLLM(config, { store = null, logger = null } = {}) {
     for (const op of opcoes) {
       const chave = chaveOp(op);
       vistos.add(op.provedor + '|' + (op.modelo || ''));
-      const cd = semCota.get(chave);
+      const cdBruto = bloqueios.get(chave);
+      const cd = cdBruto && cdBruto.ate > agora ? cdBruto : null;
       const ult = ultimoResultado.get(chave);
       let estado = 'disponivel';
       let motivo = '';
+      let motivoBloqueio = '';
       if (!op.mock && !op.apiKey) {
         estado = 'sem_chave';
         motivo = 'sem chave';
-      } else if (cd && cd.ate > agora) {
-        estado = 'sem_cota';
-        motivo = motivoDiagnostico({ ...(cd.erro || {}), semCotaAte: cd.ate }, { agora });
+      } else if (cd) {
+        motivoBloqueio = cd.motivo || 'bloqueado';
+        if (cd.tipo === 'sem_cota') {
+          estado = 'sem_cota';
+          motivo = motivoDiagnostico({ ...(cd.erro || {}), semCotaAte: cd.ate }, { agora });
+        } else if (cd.tipo === 'sem_creditos') {
+          estado = 'sem_creditos';
+          motivo = `${cd.motivo}, volta ${formatarHora(cd.ate)}`;
+        } else {
+          estado = 'falhou';
+          motivo = motivoDiagnostico({ ...(cd.erro || {}), bloqueadoAte: 0 }, { agora });
+        }
       } else if (ult && ult.ok === false) {
         estado = 'falhou';
         motivo = ult.motivo || 'falhou agora';
@@ -513,7 +538,9 @@ export function criarLLM(config, { store = null, logger = null } = {}) {
         modelo: op.modelo || '',
         estado,
         motivo,
-        semCotaAte: cd && cd.ate > agora ? cd.ate : null,
+        semCotaAte: cd && cd.tipo === 'sem_cota' ? cd.ate : null,
+        bloqueadoAte: cd ? cd.ate : null,
+        motivoBloqueio,
         ultimoUsoEm: ult?.ts || null,
         gratuito: op.gratuito !== false,
       });
@@ -539,6 +566,8 @@ export function criarLLM(config, { store = null, logger = null } = {}) {
         estado: 'sem_chave',
         motivo: 'sem chave',
         semCotaAte: null,
+        bloqueadoAte: null,
+        motivoBloqueio: '',
         ultimoUsoEm: null,
         gratuito: true,
       });
@@ -583,7 +612,7 @@ export function criarLLM(config, { store = null, logger = null } = {}) {
       const msg = foiTimeout
         ? 'O provedor do modelo demorou demais para responder. Tente de novo ou use um modelo mais rápido.'
         : 'Não consegui falar com o provedor do modelo. Verifique a conexão do servidor com a internet.';
-      throw new LLMError(msg);
+      throw new LLMError(msg, foiTimeout ? { tempoEsgotado: true } : {});
     }
 
     let corpoTexto = '';
@@ -677,19 +706,28 @@ export function criarLLM(config, { store = null, logger = null } = {}) {
       const chave = chaveOp(op);
       const ehUltimo = i === elegiveis.length - 1;
       const agora = Date.now();
-      const cd = semCota.get(chave);
-      if (cd && cd.ate > agora) {
-        const erroSkip = new LLMError(`Sem cota até ${formatarHora(cd.ate)}.`, {
-          status: 429,
-          detalhe: cd.erro?.detalhe || 'limite diário',
+      const cdBruto = bloqueios.get(chave);
+      const cd = cdBruto && cdBruto.ate > agora ? cdBruto : null;
+      if (cd) {
+        const textoSkip =
+          cd.tipo === 'sem_cota'
+            ? `Sem cota até ${formatarHora(cd.ate)}.`
+            : `${cd.motivo} até ${formatarHora(cd.ate)}.`;
+        const erroSkip = new LLMError(textoSkip, {
+          status: cd.tipo === 'sem_cota' ? 429 : Number(cd.erro?.status || 0),
+          detalhe: cd.erro?.detalhe || cd.motivo || '',
         });
-        erroSkip.semCotaAte = cd.ate;
-        erroSkip.analise = { limiteDiario: true, resetEm: cd.ate, esperaMs: cd.ate - agora };
+        erroSkip.bloqueadoAte = cd.ate;
+        erroSkip.motivoBloqueio = cd.motivo;
+        if (cd.tipo === 'sem_cota') {
+          erroSkip.semCotaAte = cd.ate;
+          erroSkip.analise = { limiteDiario: true, resetEm: cd.ate, esperaMs: cd.ate - agora };
+        }
         diagnosticos.set(chave, { op, erro: erroSkip });
         if (!primeiroErro) primeiroErro = erroSkip;
         ultimoErro = erroSkip;
         ultimoNome = op.nome;
-        log(`[llm] ${op.provedor}/${op.modelo} pulado: sem cota até ${formatarHora(cd.ate)}`);
+        log(`[llm] ${op.provedor}/${op.modelo} pulado: ${cd.motivo} até ${formatarHora(cd.ate)}`);
         continue;
       }
 
@@ -721,7 +759,7 @@ export function criarLLM(config, { store = null, logger = null } = {}) {
         } catch (erro) {
           tentativas++;
           if (erro?.name !== 'LLMError') throw erro;
-          registrarUso(op, tokensPedido, 0);
+          // Chamada que falhou não soma tokens estimados no consumo.
           erroOp = erro;
           const motivo = motivoDiagnostico(erro, { agora: Date.now() });
           ultimoResultado.set(chave, { ok: false, ts: Date.now(), motivo });
@@ -735,8 +773,14 @@ export function criarLLM(config, { store = null, logger = null } = {}) {
             const ate =
               analise.resetEm ||
               Date.now() + ((analise.esperaMs || 0) > llm.esperaMaxMs ? analise.esperaMs : llm.semCotaPadraoMs);
-            semCota.set(chave, { ate, erro });
+            bloqueios.set(chave, {
+              tipo: 'sem_cota',
+              motivo: analise.limiteDiario ? 'limite diário' : 'sem cota',
+              ate,
+              erro,
+            });
             erro.semCotaAte = ate;
+            erro.bloqueadoAte = ate;
           }
 
           // Erro do pedido (400/413, mensagem grande) ou recusa do modelo não
@@ -746,6 +790,30 @@ export function criarLLM(config, { store = null, logger = null } = {}) {
             if (!primeiroErro) primeiroErro = erro;
             ultimoErro = erro;
             throw erro;
+          }
+
+          // Bloqueio de falhas que não se resolvem em segundos: 401/403/404
+          // saem da fila por 6 h; 402 (sem créditos) sai até a meia-noite UTC
+          // (21:00 de Brasília); timeout sai por 10 min. Assim o provedor não
+          // é tentado de novo a cada mensagem e cada passo.
+          const statusErro = Number(erro.status || 0);
+          let bloqueio = null;
+          if (statusErro === 402) {
+            bloqueio = { tipo: 'sem_creditos', motivo: 'sem créditos', ate: proximaMeiaNoiteUtc() };
+          } else if (statusErro === 401 || statusErro === 403 || statusErro === 404) {
+            bloqueio = {
+              tipo: statusErro === 404 ? 'modelo' : 'chave',
+              motivo: statusErro === 404 ? 'modelo não encontrado' : 'chave recusada',
+              ate: Date.now() + BLOQUEIO_CHAVE_MS,
+            };
+          } else if (erro.tempoEsgotado) {
+            bloqueio = { tipo: 'timeout', motivo: 'sem resposta a tempo', ate: Date.now() + BLOQUEIO_TIMEOUT_MS };
+          }
+          if (bloqueio) {
+            bloqueios.set(chave, { ...bloqueio, erro });
+            erro.bloqueadoAte = bloqueio.ate;
+            erro.motivoBloqueio = bloqueio.motivo;
+            log(`[llm] ${op.provedor}/${op.modelo} bloqueado (${bloqueio.motivo}) até ${formatarHora(bloqueio.ate)}`);
           }
 
           // Espera curta informada pelo provedor (Retry-After / "try again in 2s"):

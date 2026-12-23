@@ -89,10 +89,11 @@ test('cadeia de provedores: conta 2 da Inferway depois do OpenRouter, Malibu e e
       'groq-gpt-oss-120b',
       'openrouter-free',
       'inferway-conta2',
-      'malibu-glm5',
       'nvidia-glm5',
       'cloudflare-glm5',
       'orcarouter-glm5',
+      // Malibu trava e vai para o fim da fila (conserto urgente de dez/2026).
+      'malibu-glm5',
     ],
   );
   const porId = Object.fromEntries(opcoes.map((o) => [o.id, o]));

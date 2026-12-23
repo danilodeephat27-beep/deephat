@@ -173,7 +173,17 @@ export function analisarLimite({
 }
 
 // Frase curta do motivo para o diagnóstico no chat (em português, sem chaves).
+// Quando o provedor está bloqueado (bloqueadoAte), acrescenta até quando.
 export function motivoDiagnostico(erro, { agora = Date.now() } = {}) {
+  const base = motivoBaseDiagnostico(erro, { agora });
+  const ate = Number(erro?.bloqueadoAte || 0);
+  if (ate > agora && !base.includes('volta') && !base.includes('tente em') && !base.includes('até ')) {
+    return `${base}, até ${formatarHora(ate)}`;
+  }
+  return base;
+}
+
+function motivoBaseDiagnostico(erro, { agora = Date.now() } = {}) {
   if (!erro) return 'não respondeu';
   const status = Number(erro.status || 0);
   const detalhe = String(erro.detalhe || '');
@@ -204,7 +214,7 @@ export function motivoDiagnostico(erro, { agora = Date.now() } = {}) {
   if (erro.vazia || /vazia/i.test(detalhe)) return 'resposta vazia';
   if (erro.truncada) return 'resposta cortada';
   const msg = String(erro.message || '');
-  if (/demorou demais/i.test(msg)) return 'sem resposta a tempo';
+  if (erro.tempoEsgotado || /demorou demais|sem resposta a tempo/i.test(msg)) return 'sem resposta a tempo';
   if (/não consegui falar/i.test(msg)) return 'sem conexão';
   return 'falhou agora';
 }

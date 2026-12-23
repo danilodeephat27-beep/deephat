@@ -740,17 +740,25 @@ export function opcoesRuntimeLLM(config, selecionadoId = '') {
     });
   }
   const ativoId = mapa.has(ativo.id) ? ativo.id : padrao.id;
-  const ordem = [
+  // Malibu costuma travar (90 s) e atrasa a fila inteira; provedores lentos
+  // ficam no fim. Se o próprio Danilo escolher um deles no seletor, ele é o
+  // primeiro (ativoId); os demais provedores lentos continuam no fim.
+  const provedoresLentos = new Set(['malibu-glm5']);
+  const ordemNormal = [
     ativoId,
     padrao.id,
     ID_INFERWAY_QWEN38,
     'groq-gpt-oss-120b',
     'openrouter-free',
     'inferway-conta2',
-    'malibu-glm5',
     'nvidia-glm5',
     'cloudflare-glm5',
     'orcarouter-glm5',
+    'malibu-glm5',
+  ];
+  const ordem = [
+    ...ordemNormal.filter((id) => !provedoresLentos.has(id)),
+    ...ordemNormal.filter((id) => provedoresLentos.has(id)),
   ];
   const vistos = new Set();
   const opcoes = [];

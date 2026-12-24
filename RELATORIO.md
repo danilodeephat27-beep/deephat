@@ -1,5 +1,27 @@
 # Relatório — DeepHat
 
+## Autorização por conversa, estilo DF Agent (dez/2026)
+
+### Pedido e referência
+
+O Danilo pediu em 24/12: *"queria deixar o deephat igual ao df assist que pede autorização pouco"*. No **DF Agent** (`danilloia59-source/df-agent`, branch `main`, commit `dd44488`), o modelo só para em ação destrutiva (apagar arquivo, mexer no sistema, instalar/remover software, comando fora da pasta) e mostra o card no chat; leitura, escrita, listagem e comandos normais executam sozinhos. O DeepHat já não pedia card para o que é seguro, mas pedia de novo a cada apagar arquivo, a cada instalar e a cada passo fora do plano aprovado.
+
+### O que mudou
+
+- **Autorização vale uma vez por operação ou por conversa.** Quando o Danilo aprova um plano de operação ou um card que apaga arquivos ou instala programas, esse tipo fica **liberado para o resto da conversa** (até ele voltar ao modo normal ou encerrar a conversa). Outros apagar/instalar iguais dentro da pasta de trabalho executam direto, sem card, em qualquer modo, inclusive no modo normal. Se o passo falhar, nada fica liberado.
+- **A segurança continua:** mexer no sistema/configurações do Windows, disco, registro, privilégios, executar código baixado, caminho absoluto/fora da pasta de trabalho, desinstalar/atualizar pacote e auto-melhoria continuam pedindo card a cada passo. Apagar/instalar só é liberado quando é relativo à pasta de trabalho e não cai em nenhuma outra regra de risco.
+- **`src/db.js`:** tabela nova `liberacoes (conversa_id, categoria, criada_em)` com `liberarCategoria`, `listarLiberacoes` e `removerLiberacoesConversa`. Voltar ao modo normal, encerrar operações e excluir a conversa apagam as liberações.
+- **`src/tools.js`:** `CATEGORIAS_LIBERAVEIS` (`exclusao`, `instalacao`), `categoriaDoPasso`, `categoriaLiberavelDoPasso` e `categoriaLiberavelDePassoDeEscopo`; descrição de `autorizar_operacao` atualizada.
+- **`src/chat.js`:** usa as liberações nos modos projeto/executar (passo fora do plano de tipo já liberado entra no escopo e executa), no modo normal (passo de tipo já liberado não cria card) e nas notas ao modelo; o card de autorização avisa quando a confirmação também libera outros passos do mesmo tipo.
+- **`src/prompts.js`:** prompt dos modos projeto/executar e do modo tarefa completa atualizado para pedir menos autorização e só parar no que ainda não foi liberado.
+- **Agente Go 1.4.0:** não mudou e não precisa reinstalar; o site continua reenviando o escopo ao agente antes de cada passo novo.
+- **Testes novos:** `tests/autorizacao-conversa.test.js` (4 testes): classificador de liberação; modo normal (1º apagar pede card, 2º direto; 1º instalar pede card, 2º direto; registro sempre pede card); modo projeto (plano com apagar libera outro apagar; registro continua pedindo card; modo normal encerra a liberação); apagar fora do plano (pede card uma vez; depois do sim, outro apagar segue sem card). `npm test`: **173/173**. `tests/e2e-permissoes-agente-real.mjs` e `tests/e2e-operacao-agente-real.mjs` com o agente Linux real 1.4.0: OK.
+- **Backup:** `backups/antes-autorizacao-conversa-20261224/`.
+
+### O que NÃO foi testado aqui
+
+- O modelo real (Qwen) ao vivo e o agente Windows noturno não foram observados; o fluxo foi provado com modelo falso, agente simulado e agente Linux real 1.4.0.
+
 ## Correção: apagar arquivo fora do plano sempre gera card (dez/2026)
 
 ### Causa

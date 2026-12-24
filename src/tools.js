@@ -264,7 +264,7 @@ export const DEFINICAO_AUTORIZAR_OPERACAO = {
   function: {
     name: 'autorizar_operacao',
     description:
-      'Pede ao Danilo UMA autorização para a operação nos modos projeto e executar. Chame no começo da tarefa, antes de qualquer ferramenta do PC, com o plano completo: resumo e todos os passos com ferramenta e alvo (caminho, comando, pacote). Depois que o Danilo confirmar, a autorização vale nesta conversa até ele voltar ao modo normal: ler, escrever, listar, rodar scripts e comandos normais dentro da pasta de trabalho executam sem novo card, mesmo arquivo, pasta ou comando novo. Chame autorizar_operacao de novo só quando precisar apagar arquivos, instalar programas ou mexer no sistema/configurações do Windows fora do plano aprovado; esses casos ainda mostram um card de autorização.',
+      'Pede ao Danilo UMA autorização para a operação nos modos projeto e executar. Chame no começo da tarefa, antes de qualquer ferramenta do PC, com o plano completo: resumo e todos os passos com ferramenta e alvo (caminho, comando, pacote), inclusive os que apagam arquivos ou instalam programas. Depois que o Danilo confirmar, a autorização vale nesta conversa até ele voltar ao modo normal: ler, escrever, listar, rodar scripts e comandos normais dentro da pasta de trabalho executam sem novo card, mesmo arquivo, pasta ou comando novo. Se o plano (ou um card aprovado) incluiu apagar arquivos ou instalar programas, esses tipos também ficam liberados para outros passos iguais dentro da pasta de trabalho nesta conversa. Só chame autorizar_operacao de novo para algo ainda não liberado: mexer no sistema/configurações do Windows, disco, registro, privilégios, caminho fora da pasta de trabalho, ou apagar/instalar fora do plano antes de liberar; esses casos ainda mostram um card.',
     parameters: obj(
       {
         resumo: { type: 'string', description: 'Frase curta e simples, em português, dizendo o que a operação vai fazer.' },
@@ -359,6 +359,65 @@ export function passoDentroDoEscopo(ferramenta, args, escopo = []) {
   if (!FERRAMENTAS_OPERACAO.has(ferramenta)) return true;
   const alvo = alvoDoPasso(ferramenta, args);
   return (Array.isArray(escopo) ? escopo : []).some((p) => p && p.ferramenta === ferramenta && p.alvo === alvo);
+}
+
+// Categorias que, depois de autorizadas UMA vez pelo Danilo na conversa,
+// liberam outros passos do mesmo tipo dentro da pasta de trabalho (apagar
+// arquivos e instalar programas). O resto (mexer no sistema/configurações do
+// Windows, disco, registro, privilégios, executar código baixado, caminho
+// absoluto/fora da pasta) continua pedindo card próprio a cada passo.
+export const CATEGORIAS_LIBERAVEIS = new Set(['exclusao', 'instalacao']);
+
+export function categoriaDoPasso(ferramenta, args = {}) {
+  if (ferramenta === 'apagar_arquivo') return 'exclusao';
+  if (ferramenta === 'instalar_pacote') return 'instalacao';
+  if (ferramenta === 'executar_comando') {
+    const comando = typeof args === 'string' ? args : String(args?.comando ?? '');
+    return classificarComando(comando)?.categoria || '';
+  }
+  return '';
+}
+
+// Devolve a categoria que pode ser liberada para o resto da conversa, ou ''.
+// Só libera apagar/instalar relativo à pasta de trabalho e sem nenhuma outra
+// regra de risco (sistema, disco, registro, caminho absoluto etc.). O resto
+// continua pedindo card a cada passo.
+export function categoriaLiberavelDoPasso(ferramenta, args = {}, categoria = '') {
+  const a = args && typeof args === 'object' ? args : {};
+  const cat = categoria || categoriaDoPasso(ferramenta, a);
+  if (!CATEGORIAS_LIBERAVEIS.has(cat)) return '';
+  if (ferramenta === 'apagar_arquivo') {
+    const caminho = String(a.caminho ?? '').trim();
+    if (!caminho) return '';
+    const absoluto = /^[a-z]:/i.test(caminho) || /^[\\/]/.test(caminho) || /^\\\\/.test(caminho);
+    const sobe = /(^|[\\/])\.\.([\\/]|$)/.test(caminho);
+    if (absoluto || sobe) return '';
+    return cat;
+  }
+  if (ferramenta === 'instalar_pacote') return cat;
+  if (ferramenta === 'executar_comando') {
+    const comando = String(a.comando ?? '');
+    if (!comando) return '';
+    if (/[a-z]:[\\/]/i.test(comando)) return '';
+    if (/(^|\s)(?:\\|\/)[^\s]/.test(comando)) return '';
+    for (const regra of REGRAS_COMANDO) {
+      if (regra.categoria !== cat && regra.teste.test(comando)) return '';
+    }
+    if (cat === 'instalacao') {
+      if (!/\b(install|add)\b/i.test(comando)) return '';
+      if (/\b(uninstall|remove|upgrade|update|purge|delete)\b/i.test(comando)) return '';
+    }
+    return cat;
+  }
+  return '';
+}
+
+// Mesma regra para os passos guardados no plano/escopo ({ ferramenta, alvo }).
+export function categoriaLiberavelDePassoDeEscopo(p) {
+  if (!p) return '';
+  const ferramenta = String(p.ferramenta || '');
+  const alvo = String(p.alvo || '');
+  return categoriaLiberavelDoPasso(ferramenta, { comando: alvo, caminho: alvo }, '');
 }
 
 // Regras de quais arquivos a auto-melhoria pode alterar. O modelo NÃO pode

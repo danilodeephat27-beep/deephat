@@ -6,6 +6,8 @@ import {
   FERRAMENTAS_OPERACAO,
   alvoDoPasso,
   avaliarRisco,
+  categoriaLiberavelDoPasso,
+  categoriaLiberavelDePassoDeEscopo,
   descricaoPassoOperacao,
   rotuloFerramenta,
   validarArgumentos,
@@ -111,6 +113,31 @@ const MENSAGEM_LOCAL_PC_OFFLINE =
 // Cards de autorização por operação (modos projeto e executar).
 const CARD_OPERACAO_INICIAL = 'autorizar_operacao';
 const CARD_OPERACAO_ESCOPO = 'ampliar_escopo';
+// Categorias que, depois do primeiro "sim" na conversa, liberam outros passos
+// do mesmo tipo dentro da pasta de trabalho (estilo DF Agent: pede pouco).
+const ROTULO_LIBERACAO = { exclusao: 'apagar arquivos', instalacao: 'instalar programas' };
+
+function nomesLiberacoes(lista = []) {
+  return [...new Set(lista || [])].map((c) => ROTULO_LIBERACAO[c] || c);
+}
+
+async function carregarLiberacoes(store, conversaId) {
+  if (typeof store.listarLiberacoes !== 'function') return new Set();
+  try {
+    return new Set(await store.listarLiberacoes(conversaId));
+  } catch {
+    return new Set();
+  }
+}
+
+async function liberarCategoriaSegura(store, conversaId, categoria) {
+  if (!categoria || typeof store.liberarCategoria !== 'function') return;
+  try {
+    await store.liberarCategoria(conversaId, categoria);
+  } catch {
+    /* liberação é otimização: se falhar, o card volta a aparecer */
+  }
+}
 
 function parseListaJson(texto) {
   try {
@@ -165,7 +192,11 @@ function passosParaCard(passos) {
   }));
 }
 
-function montarNotaOperacao({ operacao, tipo, escopo, novos = [], resultados = [], motivo = '' }) {
+function montarNotaOperacao({ operacao, tipo, escopo, novos = [], resultados = [], motivo = '', liberacoes = [] }) {
+  const liberados = nomesLiberacoes(liberacoes);
+  const blocoLiberado = liberados.length
+    ? ` Já liberados nesta conversa (depois de um sim): ${liberados.join(' e ')}, dentro da pasta de trabalho. Outros passos iguais executam direto, sem card.`
+    : '';
   const linhas = ['[Evento interno do sistema — não é uma mensagem do Danilo]'];
   if (tipo === 'inicial') {
     linhas.push(`O Danilo AUTORIZOU a operação "${operacao.resumo}".`);
@@ -184,7 +215,7 @@ function montarNotaOperacao({ operacao, tipo, escopo, novos = [], resultados = [
     }
     linhas.push('');
     linhas.push(
-      'Agora execute todos os passos do plano aprovado até o fim, sem pedir autorização de novo a cada passo e sem chamar autorizar_operacao outra vez. A autorização vale nesta conversa até o Danilo voltar ao modo normal: passos novos dentro da pasta de trabalho (ler, escrever, listar, rodar scripts e comandos normais), mesmo outro arquivo, pasta ou comando, podem ser executados direto. Só pare e peça autorização quando for apagar arquivos, instalar programas ou mexer no sistema/configurações do Windows fora do plano aprovado; nesse caso o sistema cria um card explicando o que mudou. Confira o resultado real de cada passo e, no fim, responda em poucas linhas separando "Feito e confirmado" de "Não confirmado ou falhou".',
+      `Agora execute todos os passos do plano aprovado até o fim, sem pedir autorização de novo a cada passo e sem chamar autorizar_operacao outra vez. A autorização vale nesta conversa até o Danilo voltar ao modo normal: passos novos dentro da pasta de trabalho (ler, escrever, listar, rodar scripts e comandos normais), mesmo outro arquivo, pasta ou comando, podem ser executados direto.${blocoLiberado} Só pare e peça autorização quando for mexer no sistema/configurações do Windows, disco, registro, privilégios ou caminho fora da pasta de trabalho, ou apagar/instalar algo fora do que já foi liberado; nesse caso o sistema cria um card explicando o que mudou. Confira o resultado real de cada passo e, no fim, responda em poucas linhas separando "Feito e confirmado" de "Não confirmado ou falhou".`,
     );
   } else {
     linhas.push(`O Danilo AUTORIZOU a mudança de escopo da operação "${operacao.resumo}".`);
@@ -194,7 +225,7 @@ function montarNotaOperacao({ operacao, tipo, escopo, novos = [], resultados = [
     for (const p of novos) linhas.push(`- ${p.ferramenta}: ${p.descricao || p.alvo}`);
     linhas.push('');
     linhas.push(
-      'Continue a operação: execute o passo novo autorizado e os passos restantes do plano aprovado, sem pedir autorização de novo para o que está no plano. Passos novos dentro da pasta de trabalho (ler, escrever, listar, rodar scripts e comandos normais) também executam direto. Só apagar arquivos, instalar programas ou mexer no sistema/configurações do Windows fora do plano fazem o sistema pedir autorização de novo. Confira o resultado real e responda ao Danilo em poucas linhas separando "Feito e confirmado" de "Não confirmado ou falhou".',
+      `Continue a operação: execute o passo novo autorizado e os passos restantes do plano aprovado, sem pedir autorização de novo para o que está no plano. Passos novos dentro da pasta de trabalho (ler, escrever, listar, rodar scripts e comandos normais) também executam direto.${blocoLiberado} Só mexer no sistema/configurações do Windows, disco, registro, privilégios ou caminho fora da pasta, ou apagar/instalar algo ainda não liberado, faz o sistema pedir autorização de novo. Confira o resultado real e responda ao Danilo em poucas linhas separando "Feito e confirmado" de "Não confirmado ou falhou".`,
     );
   }
   return linhas.join('\n');
@@ -522,6 +553,10 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
   async function criarCardOperacao({ conversaId, operacaoId, tipo, resumo, passos, motivo = '', novosPassos = [] }) {
     const ehInicial = tipo === 'inicial';
     const lista = ehInicial ? passos : novosPassos;
+    const liberaveis = nomesLiberacoes(lista.map((p) => categoriaLiberavelDePassoDeEscopo(p)).filter(Boolean));
+    const extraLiberacao = liberaveis.length
+      ? ` Ao confirmar, outros passos do mesmo tipo nesta conversa (${liberaveis.join(' e ')}) dentro da pasta de trabalho também ficam liberados até o modo normal.`
+      : '';
     return store.criarAcao({
       conversaId,
       ferramenta: ehInicial ? CARD_OPERACAO_INICIAL : CARD_OPERACAO_ESCOPO,
@@ -534,10 +569,10 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
         ...(!ehInicial && novosPassos.length ? { novosPassos } : {}),
       },
       descricao: ehInicial
-        ? `Autorizar a operação: ${resumo} (${lista.length} passo${lista.length === 1 ? '' : 's'}).`
+        ? `Autorizar a operação: ${resumo} (${lista.length} passo${lista.length === 1 ? '' : 's'}).${extraLiberacao}`
         : `A operação mudou: ${motivo} Autorizar só este passo novo: ${passosParaCard(lista)
             .map((p) => p.descricao)
-            .join('; ')}.`,
+            .join('; ')}.${extraLiberacao}`,
       risco: 'alto',
       categoria: ehInicial ? 'operacao' : 'escopo',
     });
@@ -676,8 +711,16 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
         logger.warn?.(`[operacao] falha ao retomar operação aprovada: ${erro?.message || erro}`);
       }
     }
+    // Categorias já liberadas pelo Danilo nesta conversa (apagar arquivos e
+    // instalar programas dentro da pasta de trabalho). Valem em todos os
+    // modos até ele voltar ao modo normal ou encerrar a conversa.
+    const liberacoes = await carregarLiberacoes(store, conversaId);
     if (operacao && modoEhOperacao() && mensagens[0]?.role === 'system') {
-      mensagens[0].content += `\n\n## Operação já autorizada nesta conversa\n- Esta conversa já tem uma operação aprovada pelo Danilo. A autorização vale até ele voltar ao modo normal ou encerrar a conversa.\n- Execute direto ler, escrever, listar, rodar scripts e comandos normais dentro da pasta de trabalho, mesmo arquivo, pasta ou comando novo, sem pedir autorização de novo.\n- Só chame autorizar_operacao quando precisar apagar arquivos, instalar programas ou mexer no sistema/configurações do Windows fora do plano já aprovado; nesses casos o card volta a aparecer.`;
+      const liberados = nomesLiberacoes([...liberacoes]);
+      mensagens[0].content += `\n\n## Operação já autorizada nesta conversa\n- Esta conversa já tem uma operação aprovada pelo Danilo. A autorização vale até ele voltar ao modo normal ou encerrar a conversa.\n- Execute direto ler, escrever, listar, rodar scripts e comandos normais dentro da pasta de trabalho, mesmo arquivo, pasta ou comando novo, sem pedir autorização de novo.${liberados.length ? `\n- Já liberados nesta conversa: ${liberados.join(' e ')} dentro da pasta de trabalho. Outros passos iguais executam direto, sem card.` : ''}\n- Só chame autorizar_operacao quando precisar de algo ainda não liberado (apagar arquivos ou instalar programas fora do que já foi autorizado, ou mexer no sistema/configurações do Windows); nesses casos o card volta a aparecer.`;
+    } else if (!operacao && liberacoes.size && mensagens[0]?.role === 'system') {
+      const liberados = nomesLiberacoes([...liberacoes]);
+      mensagens[0].content += `\n\n## Liberações desta conversa\n- O Danilo já autorizou nesta conversa: ${liberados.join(' e ')} dentro da pasta de trabalho. Execute esses passos direto, mesmo arquivo, pasta, comando ou pacote novo, sem pedir autorização de novo.\n- Mexer no sistema/configurações do Windows, disco, registro, privilégios, caminho fora da pasta de trabalho e a auto-melhoria continuam pedindo card.`;
     }
     const encerrarOperacaoAtual = () => {
       if (!operacao) return;
@@ -995,25 +1038,34 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
             break;
           }
           // Já existe operação aprovada nesta conversa: passos seguros dentro
-          // da pasta de trabalho entram no escopo sem card; só apagar,
-          // instalar ou mexer no sistema/configurações voltam a pedir card.
+          // da pasta de trabalho entram no escopo sem card. Apagar arquivos e
+          // instalar programas também não pedem de novo se esse tipo já foi
+          // liberado na conversa; só o que é mais perigoso volta a pedir card.
           const sensiveis = novos.filter(passoDePlanoEhSensivel);
           const seguros = novos.filter((p) => !passoDePlanoEhSensivel(p));
-          if (seguros.length) {
+          const sensiveisLiberados = sensiveis.filter((p) => {
+            const cat = categoriaLiberavelDePassoDeEscopo(p);
+            return Boolean(cat && liberacoes.has(cat));
+          });
+          const sensiveisPendentes = sensiveis.filter((p) => !sensiveisLiberados.includes(p));
+          const automaticos = [...seguros, ...sensiveisLiberados];
+          if (automaticos.length) {
             operacao.escopo = podarEscopo(
-              dedupeEscopo([...operacao.escopo, ...seguros.map((p) => ({ ...p, auto: true }))]),
+              dedupeEscopo([...operacao.escopo, ...automaticos.map((p) => ({ ...p, auto: true }))]),
             );
             await store.atualizarOperacao(operacao.id, { escopo: operacao.escopo });
-            if (seguros.some((p) => FERRAMENTAS_AGENTE.has(p.ferramenta))) {
+            if (automaticos.some((p) => FERRAMENTAS_AGENTE.has(p.ferramenta))) {
               await registrarEscopoNoAgente(operacao.id, operacao.escopo);
             }
           }
-          if (!sensiveis.length) {
+          if (!sensiveisPendentes.length) {
+            const soLiberados = sensiveisLiberados.length && !seguros.length;
             mensagens.push({
               role: 'tool',
               tool_call_id: tc.id,
-              content:
-                'Estes passos estão dentro da pasta de trabalho e já estão liberados pela autorização desta conversa. Execute-os agora, sem pedir autorização de novo. Só apagar arquivos, instalar programas ou mexer no sistema/configurações do Windows pede card novo.',
+              content: soLiberados
+                ? 'Estes passos já estão liberados pela autorização desta conversa. Execute-os agora, sem pedir autorização de novo.'
+                : 'Estes passos estão dentro da pasta de trabalho e já estão liberados pela autorização desta conversa. Execute-os agora, sem pedir autorização de novo. Só mexer no sistema/configurações do Windows, disco, registro ou caminho fora da pasta pede card novo.',
             });
             continue;
           }
@@ -1027,7 +1079,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
             resumo: args.resumo,
             passos: [],
             motivo,
-            novosPassos: sensiveis,
+            novosPassos: sensiveisPendentes,
           });
           break;
         }
@@ -1090,10 +1142,12 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
             const alvo = alvoAtual;
             const descricao = descricaoPassoOperacao(tc.name, args);
             const entrada = { ferramenta: tc.name, alvo, descricao };
-            if (!risco.exigir) {
+            const categoriaLib = risco.exigir ? categoriaLiberavelDoPasso(tc.name, args, risco.categoria) : '';
+            if (!risco.exigir || (categoriaLib && liberacoes.has(categoriaLib))) {
               // Passo novo dentro da pasta de trabalho (ler, escrever, listar,
-              // rodar scripts e comandos normais): entra no escopo aprovado
-              // desta conversa e executa sem novo card.
+              // rodar scripts e comandos normais) ou de um tipo já liberado
+              // nesta conversa (apagar arquivos, instalar programas): entra
+              // no escopo aprovado e executa sem novo card.
               operacao.escopo = podarEscopo(dedupeEscopo([...operacao.escopo, { ...entrada, auto: true }]));
               await store.atualizarOperacao(operacao.id, { escopo: operacao.escopo });
               if (FERRAMENTAS_AGENTE.has(tc.name)) {
@@ -1127,7 +1181,10 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
           }
         }
 
-        if (!executarComEscopo && risco.exigir) {
+        const categoriaLibConversa =
+          risco.exigir && !executarComEscopo ? categoriaLiberavelDoPasso(tc.name, args, risco.categoria) : '';
+        const liberadoNaConversa = Boolean(categoriaLibConversa && liberacoes.has(categoriaLibConversa));
+        if (!executarComEscopo && risco.exigir && !liberadoNaConversa) {
           // A auto-melhoria roda no servidor; só ferramentas do PC exigem agente online.
           if (FERRAMENTAS_AGENTE.has(tc.name) && !hub.estaOnline()) {
             const textoOffline =
@@ -1452,9 +1509,17 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
       );
     }
 
-    const iniciou = await store.iniciarAcao(acao.id);
+    const iniciou =     await store.iniciarAcao(acao.id);
     if (!iniciou) throw new ErroConflito('Esta ação já foi decidida.');
     await store.atualizarOperacao(operacao.id, { escopo, status: 'aprovada' });
+    // O que o Danilo aprovou aqui (apagar arquivos / instalar programas dentro
+    // da pasta de trabalho) fica liberado para outros passos iguais nesta
+    // conversa, até ele voltar ao modo normal ou encerrar a conversa.
+    for (const p of escopo) {
+      const cat = categoriaLiberavelDePassoDeEscopo(p);
+      if (cat) await liberarCategoriaSegura(store, conversaId, cat);
+    }
+    const liberacoesDaConversa = [...(await carregarLiberacoes(store, conversaId))];
     await registrarEscopoNoAgente(operacao.id, escopo);
     await store.concluirAcao(
       acao.id,
@@ -1498,6 +1563,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
       novos,
       resultados,
       motivo: info.motivo || '',
+      liberacoes: liberacoesDaConversa,
     });
     try {
       await turnoComModelo(conversaId, {
@@ -1565,7 +1631,6 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
 
     const iniciou = await store.iniciarAcao(acaoId);
     if (!iniciou) throw new ErroConflito('Esta ação já foi decidida.');
-
     let statusFinal = 'executada';
     let resultadoTexto = '';
     if (ehAutoMelhoria) {
@@ -1595,11 +1660,21 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     }
 
     await store.concluirAcao(acaoId, statusFinal, truncar(resultadoTexto, 20_000));
+    // Depois do primeiro sim que deu certo, outros passos iguais (apagar
+    // arquivos, instalar programas dentro da pasta de trabalho) seguem sem
+    // card nesta conversa, como no DF Agent. O resto continua pedindo
+    // confirmação; se o passo falhou, nada fica liberado.
+    const categoriaLibAcao = categoriaLiberavelDoPasso(acao.ferramenta, args, acao.categoria || '');
+    if (statusFinal === 'executada') await liberarCategoriaSegura(store, acao.conversa_id, categoriaLibAcao);
+    const liberacoesDaConversa = [...(await carregarLiberacoes(store, acao.conversa_id))];
+    const avisoLiberacao = statusFinal === 'executada' && categoriaLibAcao && liberacoesDaConversa.length
+      ? `\n\nNesta conversa, o Danilo já autorizou ${nomesLiberacoes(liberacoesDaConversa).join(' e ')} dentro da pasta de trabalho. Outros passos iguais executam direto, sem pedir autorização de novo; confira o resultado real e siga a tarefa.`
+      : '';
     const atualizada = await store.obterAcao(acaoId);
     const nota =
-      statusFinal === 'executada'
+      (statusFinal === 'executada'
         ? montarNotaInternaAcao({ acao: atualizada, resultado: resultadoTexto, aprovada: true })
-        : montarNotaFalhaAcao({ acao: atualizada, erro: resultadoTexto });
+        : montarNotaFalhaAcao({ acao: atualizada, erro: resultadoTexto })) + avisoLiberacao;
 
     const passoAcao = passoDaAcaoDecidida(atualizada || acao, { aprovada: true, statusFinal, resultado: resultadoTexto });
     try {

@@ -60,6 +60,12 @@ const SCHEMA = [
     atualizada_em INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_operacoes_conversa ON operacoes(conversa_id, criada_em)`,
+  `CREATE TABLE IF NOT EXISTS liberacoes (
+    conversa_id TEXT NOT NULL,
+    categoria TEXT NOT NULL,
+    criada_em INTEGER NOT NULL,
+    PRIMARY KEY (conversa_id, categoria)
+  )`,
   `CREATE TABLE IF NOT EXISTS anexos (
     id TEXT PRIMARY KEY,
     conversa_id TEXT,
@@ -250,6 +256,7 @@ export async function abrirBanco(config) {
       await run('DELETE FROM anexos WHERE conversa_id = ?', [id]);
       await run('DELETE FROM acoes WHERE conversa_id = ?', [id]);
       await run('DELETE FROM operacoes WHERE conversa_id = ?', [id]);
+      await run('DELETE FROM liberacoes WHERE conversa_id = ?', [id]);
       await run('DELETE FROM mensagens WHERE conversa_id = ?', [id]);
       const r = await run('DELETE FROM conversas WHERE id = ?', [id]);
       return r.mudancas > 0;
@@ -495,7 +502,25 @@ export async function abrirBanco(config) {
         "UPDATE acoes SET status = 'recusada', decidida_em = ?, resultado = 'Autorização encerrada porque a conversa saiu do modo de trabalho.' WHERE conversa_id = ? AND status = 'pendente' AND ferramenta IN ('autorizar_operacao', 'ampliar_escopo')",
         [ts, conversaId],
       );
+      await run('DELETE FROM liberacoes WHERE conversa_id = ?', [conversaId]);
       return abertas.map((r) => r.id);
+    },
+    // Categorias de risco já liberadas nesta conversa (apagar arquivos e
+    // instalar programas dentro da pasta de trabalho) depois do primeiro sim.
+    async liberarCategoria(conversaId, categoria, ts = agoraMs()) {
+      if (!conversaId || !categoria) return;
+      await run('INSERT OR REPLACE INTO liberacoes (conversa_id, categoria, criada_em) VALUES (?, ?, ?)', [
+        conversaId,
+        String(categoria),
+        ts,
+      ]);
+    },
+    async listarLiberacoes(conversaId) {
+      const linhas = await all('SELECT categoria FROM liberacoes WHERE conversa_id = ?', [conversaId]);
+      return linhas.map((l) => l.categoria);
+    },
+    async removerLiberacoesConversa(conversaId) {
+      await run('DELETE FROM liberacoes WHERE conversa_id = ?', [conversaId]);
     },
     async atualizarOperacao(id, { plano, escopo, fila, status, ts = agoraMs() } = {}) {
       const atual = await get('SELECT * FROM operacoes WHERE id = ?', [id]);

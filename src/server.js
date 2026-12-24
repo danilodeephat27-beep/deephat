@@ -736,6 +736,8 @@ export async function criarServidor(config, { logger = console } = {}) {
       }
       if (metodo === 'DELETE' && partes.length === 3) {
         const anexos = await store.listarAnexosConversa(conversaId);
+        // Encerrar a conversa invalida o escopo aprovado também no agente do PC.
+        await motor.encerrarOperacoesDaConversa?.(conversaId);
         const existia = await store.excluirConversa(conversaId);
         if (!existia) throw new ErroNaoEncontrado('Conversa não encontrada.');
         await Promise.all(anexos.map((a) => unlink(path.join(anexosDir, a.arquivo)).catch(() => {})));

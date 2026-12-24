@@ -264,7 +264,7 @@ export const DEFINICAO_AUTORIZAR_OPERACAO = {
   function: {
     name: 'autorizar_operacao',
     description:
-      'Pede ao Danilo UMA autorização para a operação inteira nos modos projeto e executar. Chame no começo da tarefa, antes de qualquer ferramenta do PC, com o plano completo: resumo e todos os passos com ferramenta e alvo (caminho, comando, pacote). Depois que o Danilo confirmar, execute todos os passos do plano sem pedir de novo. Se precisar de algo fora do plano (outro alvo, outra pasta, outro comando, apagar algo não previsto), pare: o sistema cria um novo pedido explicando o que mudou.',
+      'Pede ao Danilo UMA autorização para a operação nos modos projeto e executar. Chame no começo da tarefa, antes de qualquer ferramenta do PC, com o plano completo: resumo e todos os passos com ferramenta e alvo (caminho, comando, pacote). Depois que o Danilo confirmar, a autorização vale nesta conversa até ele voltar ao modo normal: ler, escrever, listar, rodar scripts e comandos normais dentro da pasta de trabalho executam sem novo card, mesmo arquivo, pasta ou comando novo. Chame autorizar_operacao de novo só quando precisar apagar arquivos, instalar programas ou mexer no sistema/configurações do Windows fora do plano aprovado; esses casos ainda mostram um card de autorização.',
     parameters: obj(
       {
         resumo: { type: 'string', description: 'Frase curta e simples, em português, dizendo o que a operação vai fazer.' },

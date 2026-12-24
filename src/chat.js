@@ -135,6 +135,29 @@ function dedupeEscopo(itens) {
   return saida;
 }
 
+// O agente Go aceita no máximo 200 passos por operação. Se o escopo crescer
+// muito (passos seguros liberados automaticamente), mantém os passos do plano
+// aprovado e descarta os automáticos mais antigos.
+function podarEscopo(escopo, max = 190) {
+  const lista = Array.isArray(escopo) ? escopo : [];
+  if (lista.length <= max) return lista;
+  const fixos = lista.filter((p) => !p.auto);
+  const auto = lista.filter((p) => p.auto);
+  const espaco = Math.max(0, max - fixos.length);
+  return dedupeEscopo([...fixos, ...auto.slice(-espaco)]);
+}
+
+// Fora do plano aprovado, só estes casos voltam a pedir card: apagar arquivos,
+// instalar programas e mexer no sistema/configurações do Windows.
+function passoDePlanoEhSensivel(p) {
+  if (!p) return true;
+  if (p.ferramenta === 'apagar_arquivo' || p.ferramenta === 'instalar_pacote') return true;
+  if (p.ferramenta === 'executar_comando') {
+    return avaliarRisco('executar_comando', { comando: String(p.alvo || '') }).exigir;
+  }
+  return false;
+}
+
 function passosParaCard(passos) {
   return (Array.isArray(passos) ? passos : []).map((p) => ({
     ferramenta: p.ferramenta,
@@ -162,7 +185,7 @@ function montarNotaOperacao({ operacao, tipo, escopo, novos = [], resultados = [
     }
     linhas.push('');
     linhas.push(
-      'Agora execute todos os passos do plano aprovado até o fim, sem pedir autorização de novo a cada passo e sem chamar autorizar_operacao outra vez para o que já está no plano. Se precisar de algo fora do plano (outro arquivo, outra pasta, outro comando, apagar algo não previsto), pare: o sistema cria um novo pedido de autorização explicando o que mudou. Confira o resultado real de cada passo e, no fim, responda em poucas linhas separando "Feito e confirmado" de "Não confirmado ou falhou".',
+      'Agora execute todos os passos do plano aprovado até o fim, sem pedir autorização de novo a cada passo e sem chamar autorizar_operacao outra vez. A autorização vale nesta conversa até o Danilo voltar ao modo normal: passos novos dentro da pasta de trabalho (ler, escrever, listar, rodar scripts e comandos normais), mesmo outro arquivo, pasta ou comando, podem ser executados direto. Só pare e peça autorização quando for apagar arquivos, instalar programas ou mexer no sistema/configurações do Windows fora do plano aprovado; nesse caso o sistema cria um card explicando o que mudou. Confira o resultado real de cada passo e, no fim, responda em poucas linhas separando "Feito e confirmado" de "Não confirmado ou falhou".',
     );
   } else {
     linhas.push(`O Danilo AUTORIZOU a mudança de escopo da operação "${operacao.resumo}".`);
@@ -172,7 +195,7 @@ function montarNotaOperacao({ operacao, tipo, escopo, novos = [], resultados = [
     for (const p of novos) linhas.push(`- ${p.ferramenta}: ${p.descricao || p.alvo}`);
     linhas.push('');
     linhas.push(
-      'Continue a operação: execute o passo novo autorizado e os passos restantes do plano aprovado, sem pedir autorização de novo para o que está no plano. Se aparecer algo fora do plano, pare e o sistema pede autorização de novo. Confira o resultado real e responda ao Danilo em poucas linhas separando "Feito e confirmado" de "Não confirmado ou falhou".',
+      'Continue a operação: execute o passo novo autorizado e os passos restantes do plano aprovado, sem pedir autorização de novo para o que está no plano. Passos novos dentro da pasta de trabalho (ler, escrever, listar, rodar scripts e comandos normais) também executam direto. Só apagar arquivos, instalar programas ou mexer no sistema/configurações do Windows fora do plano fazem o sistema pedir autorização de novo. Confira o resultado real e responda ao Danilo em poucas linhas separando "Feito e confirmado" de "Não confirmado ou falhou".',
     );
   }
   return linhas.join('\n');
@@ -389,9 +412,34 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     return `${ws}\\${c.replace(/^[\\/]+/, '').replace(/\//g, '\\')}`;
   }
 
+  // Encerra as operações abertas da conversa (volta ao modo normal ou exclui
+  // a conversa) e apaga o escopo no agente do PC. Os ids voltam para quem
+  // precisa saber o que foi fechado.
+  async function encerrarOperacoesDaConversa(conversaId) {
+    let ids = [];
+    try {
+      if (typeof store.encerrarOperacoesConversa === 'function') {
+        ids = await store.encerrarOperacoesConversa(conversaId);
+      } else if (typeof store.listarOperacoesAtivas === 'function') {
+        const abertas = await store.listarOperacoesAtivas(conversaId);
+        ids = abertas.map((o) => o.id);
+        for (const id of ids) await store.atualizarOperacao(id, { status: 'encerrada' }).catch(() => {});
+      }
+    } catch (erro) {
+      logger.warn?.(`[operacao] falha ao encerrar operações da conversa ${conversaId}: ${erro?.message || erro}`);
+    }
+    for (const operacaoId of Array.isArray(ids) ? ids : []) {
+      if (hub.estaOnline()) {
+        hub.enviarComando('encerrar_operacao', { operacaoId }, { timeoutMs: 3000 }).catch(() => {});
+      }
+    }
+    return Array.isArray(ids) ? ids : [];
+  }
+
   async function executarFerramentaSegura(nome, args, { conversaId, operacaoId = '' }) {
     if (nome === 'trocar_modo') {
       await store.definirModoConversa(conversaId, args.modo);
+      if (args.modo === 'normal') await encerrarOperacoesDaConversa(conversaId);
       return {
         saida: `Modo de trabalho alterado para "${args.modo}" nesta conversa. ${ORIENTACAO_MODO[args.modo]}`,
         origem: 'modo',
@@ -609,15 +657,36 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     if (notaInterna) mensagens.push({ role: 'user', content: notaInterna });
 
     // Operação aprovada que continua neste turno (modos projeto e executar).
+    const modoEhOperacao = () => modoAtual === 'projeto' || modoAtual === 'executar';
     let operacao = operacaoInicial?.id
       ? { id: String(operacaoInicial.id), escopo: Array.isArray(operacaoInicial.escopo) ? operacaoInicial.escopo : [] }
       : null;
-    const modoEhOperacao = () => modoAtual === 'projeto' || modoAtual === 'executar';
+    // A autorização aprovada vale nesta conversa até o Danilo voltar ao modo
+    // normal ou encerrar a conversa. Em cada turno novo, retoma a operação
+    // aprovada e reenvia o escopo ao agente do PC (que é volátil).
+    if (!operacao && modoEhOperacao() && typeof store.obterOperacaoAtual === 'function') {
+      try {
+        const ativa = await store.obterOperacaoAtual(conversaId);
+        if (ativa && ['aprovada', 'interrompida'].includes(ativa.status)) {
+          operacao = { id: ativa.id, escopo: dedupeEscopo(parseListaJson(ativa.escopo)) };
+          if (operacao.escopo.length && hub.estaOnline()) {
+            await registrarEscopoNoAgente(operacao.id, operacao.escopo);
+          }
+        }
+      } catch (erro) {
+        logger.warn?.(`[operacao] falha ao retomar operação aprovada: ${erro?.message || erro}`);
+      }
+    }
+    if (operacao && modoEhOperacao() && mensagens[0]?.role === 'system') {
+      mensagens[0].content += `\n\n## Operação já autorizada nesta conversa\n- Esta conversa já tem uma operação aprovada pelo Danilo. A autorização vale até ele voltar ao modo normal ou encerrar a conversa.\n- Execute direto ler, escrever, listar, rodar scripts e comandos normais dentro da pasta de trabalho, mesmo arquivo, pasta ou comando novo, sem pedir autorização de novo.\n- Só chame autorizar_operacao quando precisar apagar arquivos, instalar programas ou mexer no sistema/configurações do Windows fora do plano já aprovado; nesses casos o card volta a aparecer.`;
+    }
     const encerrarOperacaoAtual = () => {
       if (!operacao) return;
       const operacaoId = operacao.id;
       operacao = null;
-      store.atualizarOperacao(operacaoId, { status: 'concluida' }).catch(() => {});
+      // A aprovação no site continua valendo (status 'aprovada' no banco).
+      // O escopo no agente é encerrado no fim do turno e reenviado no começo
+      // do próximo turno.
       if (hub.estaOnline()) {
         hub.enviarComando('encerrar_operacao', { operacaoId }, { timeoutMs: 3000 }).catch(() => {});
       }
@@ -873,6 +942,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
         }
 
         const agenteInfo = hub.status().agentes.find((a) => a.online) || null;
+        const risco = avaliarRisco(tc.name, args, { workspace: agenteInfo?.workspace || '' });
         let executarComEscopo = false;
 
         // Autorização por operação (modos projeto e executar).
@@ -925,6 +995,29 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
             });
             break;
           }
+          // Já existe operação aprovada nesta conversa: passos seguros dentro
+          // da pasta de trabalho entram no escopo sem card; só apagar,
+          // instalar ou mexer no sistema/configurações voltam a pedir card.
+          const sensiveis = novos.filter(passoDePlanoEhSensivel);
+          const seguros = novos.filter((p) => !passoDePlanoEhSensivel(p));
+          if (seguros.length) {
+            operacao.escopo = podarEscopo(
+              dedupeEscopo([...operacao.escopo, ...seguros.map((p) => ({ ...p, auto: true }))]),
+            );
+            await store.atualizarOperacao(operacao.id, { escopo: operacao.escopo });
+            if (seguros.some((p) => FERRAMENTAS_AGENTE.has(p.ferramenta))) {
+              await registrarEscopoNoAgente(operacao.id, operacao.escopo);
+            }
+          }
+          if (!sensiveis.length) {
+            mensagens.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              content:
+                'Estes passos estão dentro da pasta de trabalho e já estão liberados pela autorização desta conversa. Execute-os agora, sem pedir autorização de novo. Só apagar arquivos, instalar programas ou mexer no sistema/configurações do Windows pede card novo.',
+            });
+            continue;
+          }
           const motivo = `o modelo pediu passos novos fora do plano aprovado (${args.resumo || 'sem resumo'})`;
           const infoPendente = { ferramenta: tc.name, args, ok: false, pendente: true, resumo: motivo };
           passoPendente = infoPendente;
@@ -935,7 +1028,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
             resumo: args.resumo,
             passos: [],
             motivo,
-            novosPassos: novos,
+            novosPassos: sensiveis,
           });
           break;
         }
@@ -989,31 +1082,43 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
             const alvo = alvoDoPasso(tc.name, args);
             const descricao = descricaoPassoOperacao(tc.name, args);
             const entrada = { ferramenta: tc.name, alvo, descricao };
-            if (FERRAMENTAS_AGENTE.has(tc.name) && !hub.estaOnline()) {
-              const textoOffline =
-                'o agente do PC está offline, então o passo novo não foi autorizado nem executado. Avise o Danilo para iniciar o DeepHat no Windows.';
-              passos.push({ ferramenta: tc.name, args, ok: false, erro: textoOffline });
-              mensagens.push({ role: 'tool', tool_call_id: tc.id, content: `ERRO: ${textoOffline}` });
-              continue;
+            if (!risco.exigir) {
+              // Passo novo dentro da pasta de trabalho (ler, escrever, listar,
+              // rodar scripts e comandos normais): entra no escopo aprovado
+              // desta conversa e executa sem novo card.
+              operacao.escopo = podarEscopo(dedupeEscopo([...operacao.escopo, { ...entrada, auto: true }]));
+              await store.atualizarOperacao(operacao.id, { escopo: operacao.escopo });
+              if (FERRAMENTAS_AGENTE.has(tc.name)) {
+                await registrarEscopoNoAgente(operacao.id, operacao.escopo);
+              }
+              executarComEscopo = true;
+            } else {
+              if (FERRAMENTAS_AGENTE.has(tc.name) && !hub.estaOnline()) {
+                const textoOffline =
+                  'o agente do PC está offline, então o passo novo não foi autorizado nem executado. Avise o Danilo para iniciar o DeepHat no Windows.';
+                passos.push({ ferramenta: tc.name, args, ok: false, erro: textoOffline });
+                mensagens.push({ role: 'tool', tool_call_id: tc.id, content: `ERRO: ${textoOffline}` });
+                continue;
+              }
+              const motivo = `${descricao} não estava no plano aprovado`;
+              const infoPendente = { ferramenta: tc.name, args, ok: false, pendente: true, resumo: motivo };
+              passoPendente = infoPendente;
+              acaoPendente = await criarCardOperacao({
+                conversaId,
+                operacaoId: operacao.id,
+                tipo: 'escopo',
+                resumo: '',
+                passos: [],
+                motivo,
+                novosPassos: [entrada],
+              });
+              break;
             }
-            const motivo = `${descricao} não estava no plano aprovado`;
-            const infoPendente = { ferramenta: tc.name, args, ok: false, pendente: true, resumo: motivo };
-            passoPendente = infoPendente;
-            acaoPendente = await criarCardOperacao({
-              conversaId,
-              operacaoId: operacao.id,
-              tipo: 'escopo',
-              resumo: '',
-              passos: [],
-              motivo,
-              novosPassos: [entrada],
-            });
-            break;
+          } else {
+            executarComEscopo = true;
           }
-          executarComEscopo = true;
         }
 
-        const risco = avaliarRisco(tc.name, args, { workspace: agenteInfo?.workspace || '' });
         if (!executarComEscopo && risco.exigir) {
           // A auto-melhoria roda no servidor; só ferramentas do PC exigem agente online.
           if (FERRAMENTAS_AGENTE.has(tc.name) && !hub.estaOnline()) {
@@ -1052,7 +1157,10 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
             conversaId,
             operacaoId: executarComEscopo && operacao ? operacao.id : '',
           });
-          if (exec?.modo && MODOS_TRABALHO.includes(exec.modo)) modoAtual = exec.modo;
+          if (exec?.modo && MODOS_TRABALHO.includes(exec.modo)) {
+            modoAtual = exec.modo;
+            if (exec.modo === 'normal') operacao = null;
+          }
           const saida = String(exec?.saida ?? '');
           passos.push({
             ferramenta: tc.name,
@@ -1231,6 +1339,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     const modoPedido = idsAnexos.length ? '' : comandoDeModo(conteudo);
     if (modoPedido) {
       await store.definirModoConversa(conversaId, modoPedido);
+      if (modoPedido === 'normal') await encerrarOperacoesDaConversa(conversaId);
       const mensagem = await salvarResposta(conversaId, mensagemModoAtivado(modoPedido));
       await gerarResumoSeNecessario(conversaId);
       if (openVikingConfigurado(config)) {
@@ -1498,6 +1607,7 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
       throw new ErroValidacao('Modo inválido. Use normal, projeto ou executar.');
     }
     await store.definirModoConversa(conversaId, modo);
+    if (modo === 'normal') await encerrarOperacoesDaConversa(conversaId);
     return await store.obterConversa(conversaId);
   }
 
@@ -1506,5 +1616,6 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     decidirAcao,
     gerarResumoSeNecessario,
     definirModo,
+    encerrarOperacoesDaConversa,
   };
 }

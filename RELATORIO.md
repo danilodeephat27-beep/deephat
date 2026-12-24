@@ -1,5 +1,39 @@
 # Relatório — DeepHat
 
+## Mais permissão nos modos projeto e executar (dez/2026)
+
+### Pedido e causa
+
+O Danilo pediu: "DeepHat quero que dê mais permissão a ele pq pede muita autorização para executar". Nos modos **projeto** e **executar** já existia a autorização única por operação, mas qualquer passo fora do plano inicial (outro arquivo, outra pasta, outro comando) parava e criava outro card `ampliar_escopo`, mesmo sendo uma ação segura dentro da pasta de trabalho. Além disso, a operação era encerrada no fim de cada turno, então o pedido seguinte voltava a pedir card.
+
+### O que mudou
+
+- **`src/chat.js`:** nos modos projeto e executar, depois do primeiro **sim**, o escopo aprovado vale para a conversa até o Danilo voltar ao modo normal ou encerrar a conversa. Passos novos dentro da pasta de trabalho (ler, escrever, listar, rodar scripts e comandos normais) entram no escopo aprovado e executam sem novo card; o site grava o escopo atualizado e reenvia `autorizar_operacao` ao agente antes de executar. Fora do plano, só **apagar arquivos**, **instalar programas** e **mexer no sistema/configurações do Windows** (`avaliarRisco`) voltam a criar o card `ampliar_escopo` e param antes de executar. No começo de cada turno o site retoma a operação aprovada no banco e reenvia o escopo ao agente (que é volátil). O escopo automático é podado para não passar do limite de 200 passos do agente.
+- **`src/db.js`:** novos `obterOperacaoAtual`, `listarOperacoesAtivas` e `encerrarOperacoesConversa`; voltar ao modo normal ou excluir a conversa encerra operações abertas e cancela cards `autorizar_operacao`/`ampliar_escopo` pendentes. Trocar entre projeto e executar mantém a autorização.
+- **`src/server.js`:** ao excluir a conversa, o servidor chama `motor.encerrarOperacoesDaConversa` antes de apagar, para o agente receber `encerrar_operacao`.
+- **`src/prompts.js` e `src/tools.js`:** instruções dos modos projeto/executar, da tarefa completa e da ferramenta `autorizar_operacao` atualizadas para a nova regra (passos seguros dentro da pasta sem novo card; só apagar/instalar/sistema pedem card).
+- **Agente Go (`agent/executor.go`) não foi alterado:** a conferência continua aceitando só `ferramenta|alvo` registrados em `autorizar_operacao` e recusando comando fora do escopo sem executar nada. O site reenvia o escopo ampliado a cada passo novo. Por isso o agente **1.4.0** continua compatível e não precisa de reinstalação.
+- **Modo normal:** inalterado (cada ação destrutiva pede confirmação no card).
+- **Documentação:** `README.md` (topo e seção 22) e este relatório.
+
+### O que foi testado aqui
+
+- `npm test`: **167 testes, 167 passaram, 0 falharam** (163 antigos + 4 novos de `tests/permissoes-operacao.test.js`). Nenhum teste antigo foi removido ou enfraquecido; `tests/operacao.test.js` e `tests/modos.test.js` continuam passando.
+- Testes novos (modelo falso + agente simulado com a mesma conferência do agente real): passos novos seguros fora do plano executam sem card nos modos projeto e executar e o agente recebe o escopo cumulativo; o escopo vale nos turnos seguintes até o modo normal e depois exige novo card; comando normal passa direto; comando que mexe no Windows (`reg add`) e `instalar_pacote` fora do plano pedem card e nada chega ao PC antes do sim; apagar fora do plano continua pedindo card (teste antigo).
+- Ponta a ponta com o **agente Linux real 1.4.0** (`DEEPHAT_AGENT_BIN=agent/bin/deephat-linux node tests/e2e-permissoes-agente-real.mjs`): um card, um sim, e passos novos seguros (`escrever_arquivo novo.txt`, `echo ola`, `ler_arquivo novo.txt`) executados de verdade sem novo card; `tests/e2e-operacao-agente-real.mjs` também passou.
+- Backup dos arquivos editados em `backups/antes-permissoes-20261224/` (pasta ignorada pelo Git).
+
+### O que NÃO foi testado aqui
+
+- O agente no PC Windows do Danilo (`DeepHatAgent.exe`) e o navegador não rodaram nesta máquina; o binário Linux equivalente (mesmo código Go 1.4.0) foi testado de ponta a ponta.
+- O Go não está instalado nesta máquina, então `go test ./...` não foi rodado de novo; `agent/executor.go` não teve alteração e o binário Linux real 1.4.0 rodou o e2e.
+- O Qwen real cumprindo o prompt novo ao vivo não foi observado; o fluxo foi provado com modelo falso. Push e deploy não foram feitos nesta sessão (não pedidos).
+
+### O que precisa do Danilo
+
+1. Publicar esta mudança (push no GitHub e deploy no Render) quando quiser que valha no site no ar; o agente 1.4.0 do PC não precisa ser reinstalado.
+2. Testar no chat do PC: mandar `modo projeto`, aprovar o primeiro card e pedir outros arquivos/comandos normais na pasta (não deve pedir card); depois pedir para apagar um arquivo, instalar um programa ou mexer em configuração do Windows (deve pedir card); mandar `modo normal` e conferir que a autorização antiga não vale mais.
+
 ## Conserto urgente — provedor fora da fila por 401/402/403/404 ou timeout (dez/2026)
 
 ### Causa real

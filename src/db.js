@@ -466,6 +466,37 @@ export async function abrirBanco(config) {
     async obterOperacao(id) {
       return get('SELECT * FROM operacoes WHERE id = ?', [id]);
     },
+    // Operação aprovada que continua valendo nesta conversa (modos projeto e
+    // executar) até o Danilo voltar ao modo normal ou encerrar a conversa.
+    async obterOperacaoAtual(conversaId) {
+      return get(
+        "SELECT * FROM operacoes WHERE conversa_id = ? AND status IN ('aprovada', 'interrompida') ORDER BY criada_em DESC LIMIT 1",
+        [conversaId],
+      );
+    },
+    async listarOperacoesAtivas(conversaId) {
+      return all(
+        "SELECT * FROM operacoes WHERE conversa_id = ? AND status IN ('pendente', 'aprovada', 'interrompida')",
+        [conversaId],
+      );
+    },
+    // Fecha as operações abertas da conversa (volta ao modo normal ou exclui a
+    // conversa) e cancela cards de autorização que ficaram pendentes.
+    async encerrarOperacoesConversa(conversaId, ts = agoraMs()) {
+      const abertas = await all(
+        "SELECT id FROM operacoes WHERE conversa_id = ? AND status IN ('pendente', 'aprovada', 'interrompida')",
+        [conversaId],
+      );
+      await run(
+        "UPDATE operacoes SET status = 'encerrada', atualizada_em = ? WHERE conversa_id = ? AND status IN ('pendente', 'aprovada', 'interrompida')",
+        [ts, conversaId],
+      );
+      await run(
+        "UPDATE acoes SET status = 'recusada', decidida_em = ?, resultado = 'Autorização encerrada porque a conversa saiu do modo de trabalho.' WHERE conversa_id = ? AND status = 'pendente' AND ferramenta IN ('autorizar_operacao', 'ampliar_escopo')",
+        [ts, conversaId],
+      );
+      return abertas.map((r) => r.id);
+    },
     async atualizarOperacao(id, { plano, escopo, fila, status, ts = agoraMs() } = {}) {
       const atual = await get('SELECT * FROM operacoes WHERE id = ?', [id]);
       if (!atual) return null;

@@ -1,5 +1,23 @@
 # Relatório — DeepHat
 
+## Correção: apagar arquivo fora do plano sempre gera card (dez/2026)
+
+### Causa
+
+No teste real do Danilo no site (commit `3e4523c`), o plano aprovado tinha só criar `ola.txt` e listar os arquivos. Na mesma conversa ele pediu para apagar `ola.txt` e o DeepHat apagou **sem card**. O caminho direto `apagar_arquivo` já pedia card (teste antigo cobre isso). A causa provável é o modelo ter apagado por `executar_comando` com uma forma que o classificador de risco não reconhecia, por exemplo o alias PowerShell `ri`, `[System.IO.File]::Delete(...)`, `os.remove` ou `fs.unlinkSync`; o passo era tratado como seguro e entrava no escopo aprovado. O servidor não guarda log de qual ferramenta o modelo chamou, então não foi possível ver o texto exato do comando no Render; por isso a correção fecha todas essas formas.
+
+### O que mudou
+
+- **`src/tools.js`:** a regra de exclusão agora reconhece `ri`, `::Delete(`, `.Delete(`, `os.remove/unlink/rmdir`, `shutil.rmtree`, `fs.unlink/rm/rmdir` e `unlinkSync/rmSync/rmdirSync`, além das formas que já existiam (`rm`, `del`, `Remove-Item`, `Clear-Content` etc.). Comandos normais (`echo`, `dir`, `npm test`, `Get-ChildItem`) continuam livres.
+- **`src/chat.js`:** passo sensível (apagar, instalar, mexer no Windows) só executa sem card se o passo exato veio do plano aprovado pelo Danilo; passo seguro adicionado automaticamente (`auto: true`) nunca libera algo sensível. Ao aprovar no card `ampliar_escopo`, o passo deixa de ser automático e passa a valer como plano autorizado.
+- **Teste novo:** `tests/apagar-fora-do-plano.test.js` reproduz o caso real (plano só com criar `ola.txt` e listar, criar `dois.txt` sem card, depois `Apague o arquivo ola.txt` via `ri ola.txt` gera card e nada chega ao PC antes do sim) e testa o classificador. `npm test`: **169/169**.
+- **Backup:** `backups/antes-apagar-card-20261224/`.
+
+### O que NÃO foi testado aqui
+
+- O modelo real (Qwen) ao vivo não foi observado; o fluxo foi provado com modelo falso.
+- O agente Windows não rodou nesta máquina; `agent/executor.go` não mudou e o agente Linux real 1.4.0 rodou o e2e.
+
 ## Mais permissão nos modos projeto e executar (dez/2026)
 
 ### Pedido e causa

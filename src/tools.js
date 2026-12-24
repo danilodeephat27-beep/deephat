@@ -5,7 +5,7 @@ const REGRAS_COMANDO = [
   {
     categoria: 'exclusao',
     motivo: 'Apagar arquivos, pastas ou conteúdo é uma ação destrutiva e não pode ser desfeita.',
-    teste: /\b(rm|rmdir|del|erase|rd|remove-item|shred|srm|unlink|clear-content)\b/i,
+    teste: /\b(rm|rmdir|del|erase|rd|ri|remove-item|shred|srm|unlink|clear-content)\b|::\s*delete\s*\(|\.\s*delete\s*\(|\b(?:os\.(?:remove|unlink|rmdir)|shutil\.rmtree|fs\.(?:unlink|rm|rmdir)s?|unlinksync|rmsync|rmdirsync)\b/i,
   },
   {
     categoria: 'disco',

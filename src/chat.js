@@ -7,7 +7,6 @@ import {
   alvoDoPasso,
   avaliarRisco,
   descricaoPassoOperacao,
-  passoDentroDoEscopo,
   rotuloFerramenta,
   validarArgumentos,
 } from './tools.js';
@@ -1078,8 +1077,17 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
             });
             break;
           }
-          if (!passoDentroDoEscopo(tc.name, args, operacao.escopo)) {
-            const alvo = alvoDoPasso(tc.name, args);
+          const alvoAtual = alvoDoPasso(tc.name, args);
+          const entradaAprovada = operacao.escopo.find(
+            (p) => p && p.ferramenta === tc.name && p.alvo === alvoAtual,
+          );
+          // Passo sensível (apagar, instalar, mexer no Windows) só executa sem
+          // card se o passo exato veio do plano aprovado pelo Danilo. Passo
+          // seguro adicionado automaticamente (auto: true) nunca libera algo
+          // sensível que o classificador tenha deixado passar antes.
+          const aprovadoNoPlano = Boolean(entradaAprovada) && !(risco.exigir && entradaAprovada.auto);
+          if (!aprovadoNoPlano) {
+            const alvo = alvoAtual;
             const descricao = descricaoPassoOperacao(tc.name, args);
             const entrada = { ferramenta: tc.name, alvo, descricao };
             if (!risco.exigir) {
@@ -1425,7 +1433,18 @@ export function criarMotorChat({ config, store, llm, hub, logger = console }) {
     const novos = ehInicial ? plano : dedupeEscopo(Array.isArray(info.novosPassos) ? info.novosPassos : []);
     if (!novos.length) throw new ErroValidacao('Esta autorização não tem passos.');
     const escopoAtual = dedupeEscopo(parseListaJson(operacao.escopo));
-    const escopo = dedupeEscopo(ehInicial ? novos : [...escopoAtual, ...novos]);
+    const chavePasso = (p) => `${p.ferramenta}|${p.alvo}`;
+    const chavesNovas = new Set(novos.map(chavePasso));
+    // Passo sensível aprovado no card deixa de ser automático: agora faz
+    // parte do plano autorizado pelo Danilo.
+    const escopoBase = ehInicial
+      ? []
+      : escopoAtual.map((p) => {
+          if (!chavesNovas.has(chavePasso(p)) || !p.auto) return p;
+          const { auto: _auto, ...resto } = p;
+          return resto;
+        });
+    const escopo = dedupeEscopo([...escopoBase, ...novos.map(({ auto: _auto, ...p }) => p)]);
     const usaAgente = escopo.some((p) => FERRAMENTAS_AGENTE.has(p.ferramenta));
     if (usaAgente && !hub.estaOnline()) {
       throw new AgenteOfflineError(

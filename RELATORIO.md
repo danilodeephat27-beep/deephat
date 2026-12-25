@@ -1,5 +1,19 @@
 # Relatório — DeepHat
 
+## Ajuste "escopo mudou": comando parecido não abre card novo (dez/2026)
+
+### Pedido e causa
+
+No teste real do Danilo no site (24/12 15:30), em modo projeto com o plano já aprovado, apareceu o card **"Autorização: escopo mudou"** para um comando PowerShell que só abria o Chrome (`$chrome = @("C:\Program Files\Google\Chrome\Application\chrome.exe", ...)`). A regra `arquivos_do_sistema` de `src/tools.js` marcava qualquer comando que só citasse `C:\Program Files` como perigoso; como o texto do comando não era idêntico ao passo do plano, o site criava o card.
+
+### O que mudou
+
+- **`src/tools.js`:** `arquivos_do_sistema` agora só dispara quando o comando mexe de verdade em pasta crítica do Windows ou de programas (remove, copia, grava, move, renomeia, altera permissões) ou redireciona saída para lá. Abrir ou só citar o caminho de um programa instalado é seguro. Mudança de forma (variável, aspas, outro caminho do mesmo programa) não abre card.
+- **Segurança mantida:** caminho fora do permitido para gravar/apagar, sistema/configurações/registro/serviço, disco, privilégios, instalar/desinstalar/atualizar e executar código baixado continuam pedindo card. A liberação por conversa (seção anterior) continua igual.
+- **`src/prompts.js`, `src/chat.js`, descrição de `autorizar_operacao`:** avisam que abrir ou citar programa já instalado em `C:\Program Files` é seguro.
+- **Testes novos:** `tests/escopo-mudou.test.js` (2 testes: classificador e o caso do print em modo projeto com modelo falso e agente simulado). `npm test`: **175/175** (173 antigos + 2 novos, 0 falharam). `tests/e2e-permissoes-agente-real.mjs` e `tests/e2e-operacao-agente-real.mjs` com o agente Linux real 1.4.0: OK.
+- **Backup:** `backups/antes-escopo-mudou-20261224/`.
+
 ## Autorização por conversa, estilo DF Agent (dez/2026)
 
 ### Pedido e referência

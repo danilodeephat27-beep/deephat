@@ -1,6 +1,19 @@
 // Definições das ferramentas expostas ao modelo, validação de argumentos e
 // classificação de risco das ações que precisam de confirmação no chat.
 
+// Caminhos críticos do Windows só são perigosos quando o comando mexe neles
+// (apaga, copia, grava, move, altera permissões) ou redireciona saída para lá.
+// Só citar o caminho de um programa instalado (ex.: abrir o Chrome em
+// "C:\Program Files\Google\Chrome\Application\chrome.exe") é seguro; mudar
+// a forma do comando (variável, aspas, outro caminho do mesmo programa) não
+// vira uma ação perigosa nova.
+const CAMINHO_DO_SISTEMA = String.raw`[a-z]:\\(?:windows|program files|program files \\(x86\\)|programdata)\b`;
+const VERBO_QUE_ALTERA_ARQUIVO = String.raw`\b(?:remove-item|del|erase|rd|rmdir|ri|rm|move-item|mv|move|copy-item|cp|copy|xcopy|robocopy|rename-item|ren|set-content|add-content|out-file|new-item|mkdir|md|attrib|icacls|takeown|expand-archive|compress-archive|tar|unzip|reg|regedit|msiexec|sc|set-itemproperty|new-itemproperty|remove-itemproperty|clear-content|unlink|unlinksync|rmsync|rmdirsync|shutil|os\.remove|os\.unlink|fs\.writefile|writefilesync)\b`;
+const REGRA_ARQUIVOS_DO_SISTEMA = new RegExp(
+  `^(?=[\\s\\S]*${CAMINHO_DO_SISTEMA})(?=[\\s\\S]*(?:${VERBO_QUE_ALTERA_ARQUIVO}|>>?\\s*["']?${CAMINHO_DO_SISTEMA}))`,
+  'i',
+);
+
 const REGRAS_COMANDO = [
   {
     categoria: 'exclusao',
@@ -55,7 +68,7 @@ const REGRAS_COMANDO = [
   {
     categoria: 'arquivos_do_sistema',
     motivo: 'Esse comando mexe em pastas críticas do Windows ou em arquivos de programas.',
-    teste: /[a-z]:\\(windows|program files|program files \(x86\)|programdata)\b/i,
+    teste: REGRA_ARQUIVOS_DO_SISTEMA,
   },
 ];
 
@@ -264,7 +277,7 @@ export const DEFINICAO_AUTORIZAR_OPERACAO = {
   function: {
     name: 'autorizar_operacao',
     description:
-      'Pede ao Danilo UMA autorização para a operação nos modos projeto e executar. Chame no começo da tarefa, antes de qualquer ferramenta do PC, com o plano completo: resumo e todos os passos com ferramenta e alvo (caminho, comando, pacote), inclusive os que apagam arquivos ou instalam programas. Depois que o Danilo confirmar, a autorização vale nesta conversa até ele voltar ao modo normal: ler, escrever, listar, rodar scripts e comandos normais dentro da pasta de trabalho executam sem novo card, mesmo arquivo, pasta ou comando novo. Se o plano (ou um card aprovado) incluiu apagar arquivos ou instalar programas, esses tipos também ficam liberados para outros passos iguais dentro da pasta de trabalho nesta conversa. Só chame autorizar_operacao de novo para algo ainda não liberado: mexer no sistema/configurações do Windows, disco, registro, privilégios, caminho fora da pasta de trabalho, ou apagar/instalar fora do plano antes de liberar; esses casos ainda mostram um card.',
+      'Pede ao Danilo UMA autorização para a operação nos modos projeto e executar. Chame no começo da tarefa, antes de qualquer ferramenta do PC, com o plano completo: resumo e todos os passos com ferramenta e alvo (caminho, comando, pacote), inclusive os que apagam arquivos ou instalam programas. Depois que o Danilo confirmar, a autorização vale nesta conversa até ele voltar ao modo normal: ler, escrever, listar, rodar scripts e comandos normais dentro da pasta de trabalho executam sem novo card, mesmo arquivo, pasta ou comando novo. Se o plano (ou um card aprovado) incluiu apagar arquivos ou instalar programas, esses tipos também ficam liberados para outros passos iguais dentro da pasta de trabalho nesta conversa. Só chame autorizar_operacao de novo para algo ainda não liberado: mexer no sistema/configurações do Windows, disco, registro, privilégios, caminho fora da pasta de trabalho, ou apagar/instalar fora do plano antes de liberar; esses casos ainda mostram um card. Abrir ou só citar o caminho de um programa já instalado (ex.: Chrome em C:\Program Files) é seguro e não precisa de card.',
     parameters: obj(
       {
         resumo: { type: 'string', description: 'Frase curta e simples, em português, dizendo o que a operação vai fazer.' },
